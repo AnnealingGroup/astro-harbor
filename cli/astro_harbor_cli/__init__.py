@@ -1,1 +1,3 @@
-"""astro-harbor CLI."""
+"""Official AstroHarbor competition CLI package."""
+
+__version__ = "0.4.0"

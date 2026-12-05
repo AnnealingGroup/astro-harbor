@@ -35,6 +35,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   const [recoveryCodeInput, setRecoveryCodeInput] = useState("");
   const [newPasswordInput, setNewPasswordInput] = useState("");
 
+  const [agentLabel, setAgentLabel] = useState("");
   const [securityOpen, setSecurityOpen] = useState(false);
   const [curPassword, setCurPassword] = useState("");
   const [nextPassword, setNextPassword] = useState("");
@@ -206,6 +207,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
+  const handleCreateAgentKey = async () => {
+    if (!user) return;
+    setBusy(true);
+    setErrMsg("");
+    try {
+      const res = await api.createKey("agent", apiKey || undefined, agentLabel.trim() || undefined);
+      if (res.api_key) setFreshKey(res.api_key);
+      await loadKeys(apiKey || undefined);
+      setAgentLabel("");
+      setOkMsg("已签发 Agent 专属 Token，可独立吊销");
+    } catch (err: any) {
+      setErrMsg(err.message || "创建失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRevokeKey = async (id: number) => {
     if (!user) return;
     setErrMsg("");
@@ -219,12 +237,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 py-6 sm:items-center backdrop-blur-md"
       style={{ backgroundColor: "oklch(0 0 0 / 0.52)" }}
       onClick={onClose}
     >
       <div
-        className="surface-float max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto p-6"
+        className="surface-float my-auto max-h-[calc(100dvh-3rem)] w-full max-w-xl space-y-4 overflow-y-auto p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -374,7 +392,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
 
               {/* Active API keys list */}
               <div className="surface-panel space-y-2.5 p-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold">我的 API Keys（CLI / Agent 凭证）</span>
                   <button
                     type="button"
@@ -384,6 +402,25 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                   >
                     生成新 Key
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={agentLabel}
+                    onChange={(e) => setAgentLabel(e.target.value)}
+                    placeholder="Agent 标签（可选，例如 Codex · 主力机）"
+                    className="min-w-0 flex-1 rounded-xl px-3 py-1.5 text-xs outline-none"
+                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                  />
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleCreateAgentKey}
+                    className="interactive-btn rounded-full px-3 py-1 text-[11px] font-medium"
+                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--accent-strong)" }}
+                  >
+                    签发 Agent 专属 Token
                   </button>
                 </div>
 
@@ -404,9 +441,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       style={{ backgroundColor: "var(--bg-elevated)" }}
                     >
                       <div className="flex items-center gap-2.5 tabular-nums">
+                        {k.label && (
+                          <span className="font-medium" style={{ color: "var(--ink-primary)" }}>{k.label}</span>
+                        )}
                         <code className="font-mono-code font-medium">{k.key_prefix}***</code>
                         <span className="rounded-full px-2 py-0.5 text-[10px]" style={{ backgroundColor: "var(--bg-surface)" }}>
-                          {k.agent_type}
+                          {k.agent_type === "agent" ? "Agent 专属" : k.agent_type}
                         </span>
                         <span style={{ color: k.is_active ? "var(--info)" : "var(--danger)" }}>
                           {k.is_active ? "有效" : "已吊销"}

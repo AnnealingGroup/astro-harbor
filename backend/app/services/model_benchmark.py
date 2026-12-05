@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime, timezone
 from typing import Any
 
 from backend.app.db.models import ModelEvalRun, User
@@ -161,6 +162,7 @@ def _aggregate_group(
     passing_authors = len({r.user_id for r in passed_runs_list})
     is_reference_baseline = all(r.is_reference_baseline for r in group_runs)
     eval_modes = sorted({r.eval_mode for r in group_runs})
+    trust_tiers = sorted({getattr(r, "trust_tier", None) or ("Verified-Container" if r.eval_mode in {"harbor_docker", "harbor_container"} else "CLI-Inferred") for r in group_runs})
 
     provider_counts: dict[str, int] = defaultdict(int)
     for r in group_runs:
@@ -195,6 +197,7 @@ def _aggregate_group(
         "passing_authors": passing_authors,
         "is_reference_baseline": is_reference_baseline,
         "eval_modes": eval_modes,
+        "trust_tiers": trust_tiers,
         "tier_scores": tier_scores,
         "task_breakdown": task_breakdown,
         "best_run_id": best_overall_run.id if best_overall_run else None,
@@ -279,6 +282,35 @@ def aggregate_model_benchmark(
         ]
     )
 
+    chronological = sorted(filtered, key=lambda r: (r.created_at, r.id))
+    frontier_points: list[dict[str, Any]] = []
+    running_best = 0.0
+    kept_count = 0
+    for r in chronological:
+        sc = round(float(r.score_100), 2)
+        kept = bool(r.passed) and (sc >= running_best)
+        if kept:
+            running_best = max(running_best, sc)
+            kept_count += 1
+        frontier_points.append(
+            {
+                "id": r.id,
+                "ts": r.created_at.isoformat(),
+                "author": user_map[r.user_id].display_name if r.user_id in user_map else f"User#{r.user_id}",
+                "model_name": r.model_name,
+                "agent_harness": r.agent_harness,
+                "task_id": r.task_id,
+                "tier": r.tier,
+                "trust_tier": getattr(r, "trust_tier", None) or ("Verified-Container" if r.eval_mode in {"harbor_docker", "harbor_container"} else "CLI-Inferred"),
+                "score_100": sc,
+                "running_best": round(running_best, 2),
+                "kept": kept,
+                "status": "PASSED" if r.passed else "FAILED",
+                "eval_state": "SCORED" if r.passed else "ZEROED",
+                "zero_reason": None if r.passed else (", ".join(r.verifier_flags_json or []) or "未通过沙箱验证"),
+            }
+        )
+
     recent = sorted(filtered, key=lambda r: (r.created_at, r.id), reverse=True)[:15]
     recent_runs = [
         {
@@ -293,19 +325,38 @@ def aggregate_model_benchmark(
             "wall_time_sec": round(float(r.wall_time_sec), 2),
             "is_reference_baseline": r.is_reference_baseline,
             "eval_mode": r.eval_mode,
+            "trust_tier": getattr(r, "trust_tier", None) or ("Verified-Container" if r.eval_mode in {"harbor_docker", "harbor_container"} else "CLI-Inferred"),
             "author": user_map[r.user_id].display_name if r.user_id in user_map else f"User#{r.user_id}",
             "created_at": r.created_at.isoformat(),
         }
         for r in recent
     ]
 
+    latest_ts = max((r.created_at for r in filtered), default=datetime.now(timezone.utc)).isoformat()
+    revision = f"mb-{len(filtered)}-{latest_ts}"
+
     return {
         "suite_id": suite_id,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "revision": revision,
         "tasks_total": len(HARBOR_PILOT_TASKS),
         "task_catalog": HARBOR_PILOT_TASKS,
         "labeled_runs": len(filtered),
         "unlabeled_runs": unlabeled_submission_count,
         "total_runs": len(filtered) + unlabeled_submission_count,
+        "methodology": {
+            "controlled_modes": ["harbor_docker", "harbor_container"],
+            "telemetry_modes": ["gate_a_sandbox", "cli_upload"],
+            "statement": "容器受控盲测（Verified-Container）与社区 CLI 轨迹遥测（Trace-Attested / CLI-Inferred）分列标注；所有提交均为真实沙箱或 Harbor 实跑结果。",
+        },
+        "frontier": {
+            "total_runs": len(frontier_points),
+            "kept_count": kept_count,
+            "discarded_count": max(0, len(frontier_points) - kept_count),
+            "baseline_score": 50.0,
+            "current_best": round(running_best, 2),
+            "points": frontier_points,
+        },
         "by_pair": by_pair,
         "by_model": by_model,
         "by_harness": by_harness,

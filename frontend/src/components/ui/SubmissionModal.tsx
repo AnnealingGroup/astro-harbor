@@ -56,12 +56,12 @@ astro submit --track ${track} --verdict ./work/verdict.json --script ./work/repr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 py-6 sm:items-center backdrop-blur-md"
       style={{ backgroundColor: "oklch(0 0 0 / 0.52)" }}
       onClick={onClose}
     >
       <div
-        className="surface-float max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto p-6"
+        className="surface-float my-auto max-h-[calc(100dvh-3rem)] w-full max-w-2xl space-y-4 overflow-y-auto p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

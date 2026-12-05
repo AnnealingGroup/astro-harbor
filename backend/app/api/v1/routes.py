@@ -58,10 +58,19 @@ from backend.app.schemas.api_dto import (
 )
 from backend.app.services.lttb import lttb_downsample
 from backend.app.services.model_benchmark import (
+    HARBOR_PILOT_TASKS,
     HARBOR_SUITE_ID,
     TASK_TIER_MAP,
     aggregate_model_benchmark,
     infer_provider,
+)
+from backend.app.services.protocol import (
+    CANONICAL_TECHNIQUES,
+    GATE_A_BASELINE_SCORE,
+    PILLAR_DEFS,
+    build_llms_txt,
+    build_protocol_payload,
+    compute_five_pillars,
 )
 from backend.app.services.rate_limit import client_ip, enforce_rate_limit
 from backend.app.services.seed import hash_api_key, hash_password, verify_password
@@ -147,8 +156,170 @@ astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
 
 @router.get("/telemetry/probe")
 async def probe_telemetry(request: Request) -> dict[str, Any]:
-    """Return the canonical Model, Agent Harness, and Provider auto-detected from this request."""
+    """Return the canonical Model, Agent Harness, Provider, and Trace Attestation detected from this request."""
     return resolve_telemetry(request=request)
+
+
+def _api_origin_from_request(request: Request) -> str:
+    fwd_host = request.headers.get("x-forwarded-host") or ""
+    fwd_proto = request.headers.get("x-forwarded-proto") or "https"
+    if fwd_host:
+        return f"{fwd_proto}://{fwd_host}"
+    host = request.headers.get("host")
+    if host:
+        return f"{request.url.scheme}://{host}"
+    return "https://astro.deltae.tech"
+
+
+@router.get("/llms.txt", response_class=PlainTextResponse)
+async def get_v1_llms_txt(request: Request) -> str:
+    return build_llms_txt(_api_origin_from_request(request))
+
+
+@router.get("/protocol")
+async def get_protocol_spec(request: Request) -> dict[str, Any]:
+    """Return the live machine-readable AstroHarbor protocol contract."""
+    return build_protocol_payload(_api_origin_from_request(request))
+
+
+@router.get("/agent/work")
+async def get_agent_work(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Prioritized open work queue for autonomous agents."""
+    targets = (await session.execute(select(ToiTarget))).scalars().all()
+    subs = (await session.execute(select(Submission))).scalars().all()
+    sub_count_by_toi: dict[str, int] = {}
+    for s in subs:
+        for tid in (s.target_ids_json or []):
+            sub_count_by_toi[str(tid)] = sub_count_by_toi.get(str(tid), 0) + 1
+
+    ranked_targets = sorted(
+        targets,
+        key=lambda t: (
+            0 if t.status == "UNCLAIMED" else 1,
+            0 if (t.exofop_spec_count == 0 and t.lamost_n_nights > 0) else 1,
+            sub_count_by_toi.get(t.toi_id, 0),
+            t.toi_id,
+        ),
+    )
+
+    ga_top = await session.scalar(
+        select(Submission)
+        .where(Submission.track == "gate_a", Submission.status == "VERIFIED")
+        .order_by(desc(Submission.public_reward))
+        .limit(1)
+    )
+    open_challenges = (
+        await session.execute(
+            select(Submission)
+            .where(Submission.status == "CHALLENGE_WINDOW")
+            .order_by(desc(Submission.created_at))
+            .limit(10)
+        )
+    ).scalars().all()
+
+    return {
+        "gate_a": {
+            "batch_id": 1,
+            "current_top_score_100": round(float(ga_top.public_reward) * 100.0, 2) if ga_top else 0.0,
+            "pass_threshold_100": 75.0,
+            "cli_hint": "astro submit --track gate_a --verdict verdict.json --script reproduce.py",
+        },
+        "priority_targets": [
+            {
+                "toi_id": t.toi_id,
+                "status": t.status,
+                "tess_period_days": t.tess_period_days,
+                "exofop_spec_count": t.exofop_spec_count,
+                "lamost_n_nights": t.lamost_n_nights,
+                "attempt_count": sub_count_by_toi.get(t.toi_id, 0),
+                "cli_claim": f"astro batch claim 1 --track gate_b --toi {t.toi_id}",
+            }
+            for t in ranked_targets[:10]
+        ],
+        "open_challenges": [
+            {
+                "submission_id": s.id,
+                "target_ids": s.target_ids_json,
+                "public_reward": s.public_reward,
+                "stake_amount": s.stake_amount,
+            }
+            for s in open_challenges
+        ],
+        "harbor_suite_id": HARBOR_SUITE_ID,
+        "harbor_tasks": HARBOR_PILOT_TASKS,
+    }
+
+
+@router.get("/techniques")
+async def get_vetting_techniques(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    """Return distilled astronomical vetting rules & upheld peer-challenge counterexamples."""
+    challenges = (
+        await session.execute(
+            select(PeerChallenge)
+            .where(PeerChallenge.verdict_status == "UPHELD")
+            .order_by(desc(PeerChallenge.created_at))
+        )
+    ).scalars().all()
+    users = {u.id: u.display_name for u in (await session.execute(select(User))).scalars().all()}
+
+    items: list[dict[str, Any]] = []
+    for c in challenges:
+        items.append(
+            {
+                "id": f"challenge-{c.id}",
+                "category": "擂台沉淀" if c.rule_promoted else "猎假反证",
+                "title": f"{c.toi_id} · {c.cert_type}",
+                "summary": c.adjudication_reason or c.reason,
+                "trigger_condition": c.reason,
+                "cert_type": c.cert_type,
+                "sample_toi_id": c.toi_id,
+                "source": "promoted_challenge" if c.rule_promoted else "upheld_challenge",
+                "rule_promoted": bool(c.rule_promoted),
+                "author": users.get(c.challenger_id, f"User#{c.challenger_id}"),
+                "verified_hits": 1,
+                "created_at": c.created_at.isoformat(),
+            }
+        )
+
+    for rule in CANONICAL_TECHNIQUES:
+        items.append({**rule, "rule_promoted": True, "author": "AstroHarbor Physics Kernel"})
+
+    categories = ["全部"] + list(dict.fromkeys(it["category"] for it in items))
+    return {
+        "total_count": len(items),
+        "promoted_count": sum(1 for it in items if it.get("source") == "promoted_challenge"),
+        "categories": categories,
+        "items": items,
+    }
+
+
+@router.get("/board/stream")
+async def stream_board_updates(request: Request) -> StreamingResponse:
+    """SSE heartbeat stream emitting board revision fingerprints every 25 seconds."""
+
+    async def event_gen():
+        for _ in range(24):
+            if await request.is_disconnected():
+                return
+            async with db_session.AsyncSessionLocal() as session:
+                ga_ids = (
+                    await session.execute(select(Submission.id).where(Submission.track == "gate_a"))
+                ).scalars().all()
+                mb_ids = (await session.execute(select(ModelEvalRun.id))).scalars().all()
+                ch_ids = (
+                    await session.execute(select(PeerChallenge.id).where(PeerChallenge.verdict_status == "UPHELD"))
+                ).scalars().all()
+            payload = {
+                "revision": f"r-{len(ga_ids)}-{len(mb_ids)}-{len(ch_ids)}",
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "gate_a_runs": len(ga_ids),
+                "model_runs": len(mb_ids),
+                "promoted_rules": len(ch_ids),
+            }
+            yield f"event: board_sync\ndata: {json.dumps(payload)}\n\n"
+            await asyncio.sleep(25.0)
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
 async def _create_web_session(session: AsyncSession, user_id: int, response: Response) -> str:
@@ -379,6 +550,8 @@ async def list_api_keys(
             "id": r.id,
             "key_prefix": r.key_prefix,
             "agent_type": r.agent_type,
+            "label": r.label,
+            "harness_hint": r.harness_hint,
             "is_active": r.is_active,
             "created_at": r.created_at.isoformat(),
         }
@@ -392,12 +565,17 @@ async def create_api_key(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    raw_key = f"astro_{secrets.token_urlsafe(20)}"
+    prefix = "astro_ag_" if body.agent_type.strip().lower() == "agent" else "astro_"
+    raw_key = f"{prefix}{secrets.token_urlsafe(20)}"
+    clean_label = body.label.strip() if body.label and body.label.strip() else None
+    clean_harness = body.harness_hint.strip() if body.harness_hint and body.harness_hint.strip() else None
     key_row = ApiKey(
         user_id=user.id,
         key_hash=hash_api_key(raw_key),
         key_prefix=raw_key[:16],
         agent_type=body.agent_type,
+        label=clean_label,
+        harness_hint=clean_harness,
         is_active=True,
     )
     session.add(key_row)
@@ -407,6 +585,8 @@ async def create_api_key(
         "id": key_row.id,
         "key_prefix": key_row.key_prefix,
         "agent_type": key_row.agent_type,
+        "label": key_row.label,
+        "harness_hint": key_row.harness_hint,
         "is_active": key_row.is_active,
         "created_at": key_row.created_at.isoformat(),
         "api_key": raw_key,
@@ -768,26 +948,38 @@ async def _run_verification_job(submission_id: int) -> None:
         if sub is None:
             return
         sub.status = "RUNNING"
+        sub.eval_state = "EVALUATING"
         await session.commit()
 
         user = await session.get(User, sub.user_id)
         verdict_bytes = json.dumps(sub.verdict_json).encode("utf-8")
         script_path = Path(sub.script_uri)
         track = SubmissionTrack(sub.track)
-        expected_ids = None
-        if track == SubmissionTrack.GATE_A:
-            cat_df = pd.read_parquet(settings.dataset_dir / "public" / "toi_catalog_batch_01.parquet")
-            expected_ids = [str(x) for x in cat_df["toi_id"].tolist()]
+        try:
+            expected_ids = None
+            if track == SubmissionTrack.GATE_A:
+                cat_df = pd.read_parquet(settings.dataset_dir / "public" / "toi_catalog_batch_01.parquet")
+                expected_ids = [str(x) for x in cat_df["toi_id"].tolist()]
 
-        report = await asyncio.to_thread(
-            evaluate_submission,
-            verdict_json_bytes=verdict_bytes,
-            script_path=script_path,
-            track=track,
-            dataset_dir=settings.dataset_dir,
-            expected_batch_ids=expected_ids,
-            prefer_docker=settings.prefer_docker_sandbox,
-        )
+            report = await asyncio.to_thread(
+                evaluate_submission,
+                verdict_json_bytes=verdict_bytes,
+                script_path=script_path,
+                track=track,
+                dataset_dir=settings.dataset_dir,
+                expected_batch_ids=expected_ids,
+                prefer_docker=settings.prefer_docker_sandbox,
+            )
+            sub.eval_state = "PROVISIONAL"
+        except Exception as exc:
+            sub.status = "FAILED"
+            sub.eval_state = "EVAL_FAILED"
+            sub.counts_toward_quota = False
+            sub.zero_reason = f"Evaluator runtime error: {type(exc).__name__}"
+            if user is not None and sub.stake_amount > 0:
+                user.public_score += sub.stake_amount
+            await session.commit()
+            return
 
         atif_uri = f"atif/sub_{sub.id}.json"
         _store.save_bytes(atif_uri, report.model_dump_json(indent=2).encode("utf-8"))
@@ -807,11 +999,16 @@ async def _run_verification_job(submission_id: int) -> None:
         sub.public_reward = report.reward
         if not report.passed:
             sub.status = "FAILED"
+            sub.eval_state = "ZEROED"
+            reason_parts = [f for f in (report.flags or []) if f]
+            sub.zero_reason = ", ".join(reason_parts[:3]) if reason_parts else report.tier
             if user is not None and report.tier == "L2_HARD_CHEAT_VIOLATION":
                 user.hidden_trust_alpha, user.hidden_trust_beta = HiddenTrustEngine.on_tracescore_flag(
                     user.hidden_trust_alpha, user.hidden_trust_beta, severity="high"
                 )
         else:
+            sub.eval_state = "SCORED"
+            sub.zero_reason = None
             if track == SubmissionTrack.GATE_A:
                 sub.status = "VERIFIED"
                 if user is not None:
@@ -849,6 +1046,8 @@ async def _run_verification_job(submission_id: int) -> None:
                 "agent_harness": resolved_harness,
                 "model_provider": sub.model_provider or infer_provider(resolved_model),
             }
+            if sub.trace_attestation_json:
+                detail_payload["trace_attestation"] = sub.trace_attestation_json
             session.add(
                 ModelEvalRun(
                     user_id=sub.user_id,
@@ -867,6 +1066,8 @@ async def _run_verification_job(submission_id: int) -> None:
                     wall_time_sec=float(report.execution_time_sec),
                     is_reference_baseline=False,
                     eval_mode="gate_a_sandbox",
+                    trust_tier=sub.trust_tier or "CLI-Inferred",
+                    trace_attestation_json=sub.trace_attestation_json,
                     verifier_flags_json=report.flags,
                     reward_detail_json=detail_payload,
                     script_snippet=script_path.read_text(encoding="utf-8", errors="replace")[:4000] if script_path.exists() else None,
@@ -884,6 +1085,7 @@ async def create_submission(
     model_name: str | None = Form(None),
     agent_harness: str | None = Form(None),
     model_provider: str | None = Form(None),
+    trace_summary: str | None = Form(None),
     verdict_file: UploadFile = File(...),
     script_file: UploadFile = File(...),
     user: User = Depends(get_current_user),
@@ -903,6 +1105,15 @@ async def create_submission(
         verdict_obj = json.loads(verdict_bytes.decode("utf-8"))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid verdict JSON: {exc}") from exc
+
+    parsed_trace_summary: dict[str, Any] | None = None
+    if trace_summary and trace_summary.strip():
+        try:
+            cand = json.loads(trace_summary)
+            if isinstance(cand, dict):
+                parsed_trace_summary = cand
+        except Exception:
+            parsed_trace_summary = None
 
     task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
     if task is None:
@@ -925,6 +1136,8 @@ async def create_submission(
         explicit_provider=model_provider,
         verdict_obj=verdict_obj if isinstance(verdict_obj, dict) else None,
         script_text=script_bytes.decode("utf-8", errors="replace"),
+        trace_summary=parsed_trace_summary,
+        eval_mode="gate_a_sandbox",
     )
     resolved_model = telemetry["model_name"]
     resolved_harness = telemetry["agent_harness"]
@@ -944,6 +1157,10 @@ async def create_submission(
         script_uri=str(saved_script),
         stake_amount=stake,
         status="QUEUED",
+        eval_state="QUEUED",
+        counts_toward_quota=True,
+        trust_tier=telemetry["trust_tier"],
+        trace_attestation_json=telemetry["trace_attestation"],
         public_reward=0.0,
     )
     session.add(sub)
@@ -957,6 +1174,8 @@ async def create_submission(
     return {
         "submission_id": sub.id,
         "status": sub.status,
+        "eval_state": sub.eval_state,
+        "trust_tier": sub.trust_tier,
         "track": sub.track,
         "stream_token": stream_tok,
     }
@@ -1330,30 +1549,65 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
     user_map = {u.id: u for u in users}
     user_names = {u.id: u.display_name for u in users}
 
-    ga_subs = (
+    all_ga_subs = (
         await session.execute(
             select(Submission)
-            .where(Submission.track == "gate_a", Submission.status == "VERIFIED")
-            .order_by(desc(Submission.public_reward), desc(Submission.created_at))
+            .where(Submission.track == "gate_a")
+            .order_by(Submission.created_at, Submission.id)
         )
     ).scalars().all()
+
+    all_ga_runs = (
+        await session.execute(
+            select(VerificationRun).where(VerificationRun.submission_id.in_([s.id for s in all_ga_subs]))
+        )
+    ).scalars().all() if all_ga_subs else []
+    run_by_sub = {r.submission_id: r for r in all_ga_runs}
+
+    # Build chronological frontier (Kept vs Discarded)
+    frontier_points: list[dict[str, Any]] = []
+    running_best = 0.0
+    kept_count = 0
+    for s in all_ga_subs:
+        u = user_map.get(s.user_id)
+        sc = round(float(s.public_reward) * 100.0, 2)
+        kept = (s.status == "VERIFIED") and (sc >= running_best)
+        if kept:
+            running_best = max(running_best, sc)
+            kept_count += 1
+        frontier_points.append(
+            {
+                "id": s.id,
+                "ts": s.created_at.isoformat(),
+                "author": u.display_name if u else f"User#{s.user_id}",
+                "model_name": s.model_name,
+                "agent_harness": s.agent_harness,
+                "trust_tier": s.trust_tier or "CLI-Inferred",
+                "score_100": sc,
+                "running_best": round(running_best, 2),
+                "kept": kept,
+                "status": s.status,
+                "eval_state": s.eval_state or ("SCORED" if s.status == "VERIFIED" else s.status),
+                "zero_reason": s.zero_reason,
+            }
+        )
+
     best_ga_by_user: dict[int, Submission] = {}
-    for s in ga_subs:
+    for s in sorted(
+        [x for x in all_ga_subs if x.status == "VERIFIED"],
+        key=lambda x: (float(x.public_reward), x.created_at),
+        reverse=True,
+    ):
         if s.user_id not in best_ga_by_user:
             best_ga_by_user[s.user_id] = s
-
-    ga_runs_rows = (
-        await session.execute(
-            select(VerificationRun).where(VerificationRun.submission_id.in_([s.id for s in best_ga_by_user.values()]))
-        )
-    ).scalars().all() if best_ga_by_user else []
-    run_by_sub = {r.submission_id: r for r in ga_runs_rows}
 
     gate_a_board = []
     for uid, s in sorted(best_ga_by_user.items(), key=lambda kv: kv[1].public_reward, reverse=True):
         u = user_map.get(uid)
         run = run_by_sub.get(s.id)
         metrics = (run.reward_json or {}).get("metrics", {}) if run else {}
+        sc100 = round(float(s.public_reward) * 100.0, 2)
+        pillars = compute_five_pillars(metrics, passed=(s.status == "VERIFIED"))
         gate_a_board.append(
             {
                 "user_id": uid,
@@ -1361,7 +1615,13 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "display_name": u.display_name if u else f"User#{uid}",
                 "submission_id": s.id,
                 "reward": round(float(s.public_reward), 4),
-                "score_100": round(float(s.public_reward) * 100.0, 2),
+                "score_100": sc100,
+                "delta_vs_baseline": round(sc100 - GATE_A_BASELINE_SCORE, 2),
+                "pillars": pillars,
+                "model_name": s.model_name,
+                "agent_harness": s.agent_harness,
+                "trust_tier": s.trust_tier or "CLI-Inferred",
+                "sandbox_mode": run.sandbox_mode if run else "restricted_subprocess",
                 "l1_class_f1": round(float(metrics.get("l1_class_f1", 0.0)), 4),
                 "l1_trap_rejection_rate": round(float(metrics.get("l1_trap_rejection_rate", 0.0)), 4),
                 "l1_rv_amp_mae_kms": round(float(metrics.get("l1_rv_amp_mae_kms", 0.0)), 3),
@@ -1369,8 +1629,50 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
             }
         )
 
+    all_submissions = []
+    for s in sorted(all_ga_subs, key=lambda x: (x.created_at, x.id), reverse=True)[:40]:
+        u = user_map.get(s.user_id)
+        run = run_by_sub.get(s.id)
+        metrics = (run.reward_json or {}).get("metrics", {}) if run else {}
+        sc100 = round(float(s.public_reward) * 100.0, 2)
+        all_submissions.append(
+            {
+                "submission_id": s.id,
+                "author": u.display_name if u else f"User#{s.user_id}",
+                "handle": u.handle if u else f"user_{s.user_id}",
+                "status": s.status,
+                "eval_state": s.eval_state or ("SCORED" if s.status == "VERIFIED" else s.status),
+                "zero_reason": s.zero_reason,
+                "counts_toward_quota": bool(s.counts_toward_quota),
+                "score_100": sc100,
+                "pillars": compute_five_pillars(metrics, passed=(s.status == "VERIFIED")),
+                "model_name": s.model_name,
+                "agent_harness": s.agent_harness,
+                "trust_tier": s.trust_tier or "CLI-Inferred",
+                "sandbox_mode": run.sandbox_mode if run else "pending",
+                "duration_sec": round(float(run.duration_sec), 2) if run else 0.0,
+                "created_at": s.created_at.isoformat(),
+            }
+        )
+
+    latest_ts = max((s.created_at for s in all_ga_subs), default=datetime.now(timezone.utc)).isoformat()
+    revision = f"ga-{len(all_ga_subs)}-{latest_ts}"
+
     return {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "revision": revision,
+        "baseline_score": GATE_A_BASELINE_SCORE,
+        "pillar_defs": PILLAR_DEFS,
+        "frontier": {
+            "total_runs": len(frontier_points),
+            "kept_count": kept_count,
+            "discarded_count": max(0, len(frontier_points) - kept_count),
+            "baseline_score": GATE_A_BASELINE_SCORE,
+            "current_best": round(running_best, 2),
+            "points": frontier_points,
+        },
         "gate_a_board": gate_a_board,
+        "all_submissions": all_submissions,
         "main_board": [to_public_user(u).model_dump() for u in users],
         "skeptic_board": [to_public_user(u).model_dump() for u in skeptics],
         "credit_ledger": [
@@ -1444,6 +1746,8 @@ async def get_model_eval_run_detail(
         "token_usage": run.token_usage,
         "is_reference_baseline": run.is_reference_baseline,
         "eval_mode": run.eval_mode,
+        "trust_tier": getattr(run, "trust_tier", None) or ("Verified-Container" if run.eval_mode in {"harbor_docker", "harbor_container"} else "CLI-Inferred"),
+        "trace_attestation": getattr(run, "trace_attestation_json", None),
         "verifier_flags": run.verifier_flags_json or [],
         "reward_detail": run.reward_detail_json or {},
         "script_snippet": run.script_snippet,
@@ -1464,6 +1768,8 @@ async def upload_model_eval_runs(
         explicit_model=body.model_name,
         explicit_harness=body.agent_harness,
         explicit_provider=body.model_provider,
+        trace_summary=body.trace_summary,
+        eval_mode=body.eval_mode,
     )
     resolved_model = telemetry["model_name"] or "Unspecified Model"
     resolved_harness = telemetry["agent_harness"] or "Astro CLI (Terminal)"
@@ -1481,6 +1787,7 @@ async def upload_model_eval_runs(
             "detection_source": telemetry["detection_source"],
             "signals": telemetry["signals"],
         }
+        detail["trace_attestation"] = telemetry["trace_attestation"]
         row = ModelEvalRun(
             user_id=user.id,
             suite_id=body.suite_id,
@@ -1499,6 +1806,8 @@ async def upload_model_eval_runs(
             token_usage=item.token_usage,
             is_reference_baseline=False,
             eval_mode=body.eval_mode,
+            trust_tier=telemetry["trust_tier"],
+            trace_attestation_json=telemetry["trace_attestation"],
             verifier_flags_json=item.verifier_flags,
             reward_detail_json=detail,
             script_snippet=item.script_snippet,

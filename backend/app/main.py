@@ -1,17 +1,36 @@
-"""FastAPI application entrypoint with lifespan DB initialization and seed loading."""
+"""FastAPI application entrypoint with lifespan DB initialization, WAL, queue recovery, and X-Request-ID."""
 
 from __future__ import annotations
 
+import re
+import secrets
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import select
 
 import backend.app.db.session as db_session
-from backend.app.api.v1.routes import router as v1_router
+from backend.app.api.v1.routes import _run_verification_job, router as v1_router
 from backend.app.config import settings
+from backend.app.db.models import Submission
+from backend.app.services.protocol import build_llms_txt
 from backend.app.services.queue import InProcessQueueBackend
 from backend.app.services.seed import seed_initial_data
+
+_REQ_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+def _request_origin(request: Request) -> str:
+    fwd_host = request.headers.get("x-forwarded-host") or ""
+    fwd_proto = request.headers.get("x-forwarded-proto") or "https"
+    if fwd_host:
+        return f"{fwd_proto}://{fwd_host}"
+    host = request.headers.get("host")
+    if host:
+        return f"{request.url.scheme}://{host}"
+    return "https://astro.deltae.tech"
 
 
 @asynccontextmanager
@@ -19,16 +38,51 @@ async def lifespan(app: FastAPI):
     await db_session.init_db()
     async with db_session.AsyncSessionLocal() as session:
         await seed_initial_data(session)
+        stale_subs = (
+            await session.execute(
+                select(Submission.id).where(Submission.status.in_(["QUEUED", "RUNNING"]))
+            )
+        ).scalars().all()
     queue = InProcessQueueBackend(max_workers=2)
     queue.ensure_started()
     app.state.task_queue = queue
+    for sid in stale_subs:
+        await queue.enqueue(lambda sub_id=sid: _run_verification_job(sub_id))
     try:
         yield
     finally:
         await queue.shutdown()
 
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def attach_request_id(request: Request, call_next):
+    incoming = request.headers.get("x-request-id", "").strip()
+    req_id = incoming if _REQ_ID_RE.match(incoming) else f"req_{secrets.token_hex(6)}"
+    request.state.request_id = req_id
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    return response
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+async def robots_txt(request: Request) -> str:
+    origin = _request_origin(request)
+    return (
+        "User-agent: *\n"
+        "Allow: /\n\n"
+        f"# Agents: read {origin}/llms.txt for the agent index, then {origin}/api/v1/protocol\n"
+        f"# for the machine-readable contract and {origin}/api/v1/agent/work for open tasks.\n"
+    )
+
+
+@app.get("/llms.txt", response_class=PlainTextResponse)
+async def root_llms_txt(request: Request) -> str:
+    return build_llms_txt(_request_origin(request))
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,

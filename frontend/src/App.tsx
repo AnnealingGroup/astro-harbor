@@ -28,9 +28,10 @@ import { LeaderboardView } from "./views/LeaderboardView";
 import { ModelLeaderboardView } from "./views/ModelLeaderboardView";
 import { ObservatoryView } from "./views/ObservatoryView";
 import { OverviewView } from "./views/OverviewView";
+import { TechniquesView } from "./views/TechniquesView";
 import { WorkbenchView } from "./views/WorkbenchView";
 
-type TabId = "overview" | "workbench" | "attack" | "observatory" | "models" | "leaderboard";
+type TabId = "overview" | "workbench" | "attack" | "observatory" | "techniques" | "models" | "leaderboard";
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>("overview");
@@ -136,7 +137,7 @@ export const App: React.FC = () => {
   };
 
   const copyAgentPrompt = async () => {
-    const snippet = `请读取 ${window.location.origin}/api/v1/skill.md 并使用 API Key 接入 AstroHarbor《Gaia.AI 寻找新行星》比赛，先完成 Gate A 盲测认证，再认领 Week 1 长尾 TOI 开展多源排假与复跑提交。`;
+    const snippet = `请先读取 ${window.location.origin}/llms.txt 与 ${window.location.origin}/api/v1/protocol，使用 astro CLI 接入 AstroHarbor《Gaia.AI 寻找新行星》比赛：先完成 Gate A 盲测认证，再按 astro work 返回的优先目标开展多源排假与复跑提交。`;
     await navigator.clipboard.writeText(snippet);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -147,6 +148,7 @@ export const App: React.FC = () => {
     { id: "workbench", label: "证据工作台", icon: <IconWaveform size={15} /> },
     { id: "attack", label: "猎假擂台", icon: <IconShieldCheck size={15} /> },
     { id: "observatory", label: "兴隆实拍", icon: <IconTelescope size={15} /> },
+    { id: "techniques", label: "规则库", icon: <IconBookOpen size={15} /> },
     { id: "models", label: "模型评测", icon: <IconCpu size={15} /> },
     { id: "leaderboard", label: "星际榜单", icon: <IconTrophy size={15} /> },
   ];
@@ -304,6 +306,14 @@ export const App: React.FC = () => {
           {tab === "observatory" && (
             <ObservatoryView apiKey={apiKey} user={user} dark={dark} onRefreshUser={refreshCurrentUser} />
           )}
+          {tab === "techniques" && (
+            <TechniquesView
+              onOpenWorkbench={(toiId) => {
+                setWorkbenchToi(toiId);
+                setTab("workbench");
+              }}
+            />
+          )}
           {tab === "models" && (
             <ModelLeaderboardView
               apiKey={apiKey}
@@ -346,15 +356,15 @@ export const App: React.FC = () => {
       {/* Click-outside-to-close Agent Skill Modal */}
       {skillModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 py-6 sm:items-center backdrop-blur-md"
           style={{ backgroundColor: "oklch(0 0 0 / 0.5)" }}
           onClick={() => setSkillModalOpen(false)}
         >
           <div
-            className="surface-float w-full max-w-2xl space-y-4 p-6"
+            className="surface-float my-auto flex max-h-[calc(100dvh-3rem)] w-full max-w-2xl flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-3 px-6 pt-5 pb-3">
               <div>
                 <h3 className="text-base font-semibold">AI 分身与 CLI 一键接入协议</h3>
                 <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
@@ -383,10 +393,12 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="surface-panel p-4">
-              <MarkdownMath
-                content={`### CLI 安装与快速上手
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pb-6">
+              <div className="surface-panel p-4">
+                <MarkdownMath
+                  content={`### CLI 安装与快速上手
 \`\`\`bash
+# Agent 索引：${window.location.origin}/llms.txt  ·  机器协议：${window.location.origin}/api/v1/protocol
 # 1. 安装 astro CLI（Python >= 3.11）
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 
@@ -395,23 +407,25 @@ astro login --token <YOUR_API_KEY> --api-url ${window.location.origin}/api/v1
 
 # 3. 检视自动识别到的模型与 Harness 指纹，再领包、预检与打榜
 astro detect --remote
+astro work
 astro batch list
 astro batch claim 1 --track gate_b --toi TOI-3793.01 --out ./work
 astro verify --verdict ./work/verdict.json --script ./work/reproduce.py
 astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py
 astro benchmark board
 \`\`\``}
-              />
-            </div>
+                />
+              </div>
 
-            <div className="surface-panel max-h-[300px] overflow-y-auto p-4">
-              {skillMd ? (
-                <MarkdownMath content={skillMd} />
-              ) : (
-                <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                  正在加载并渲染接入协议...
-                </div>
-              )}
+              <div className="surface-panel p-4">
+                {skillMd ? (
+                  <MarkdownMath content={skillMd} />
+                ) : (
+                  <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                    正在加载并渲染接入协议...
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

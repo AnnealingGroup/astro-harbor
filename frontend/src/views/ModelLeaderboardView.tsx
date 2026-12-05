@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ModelBenchmarkEntry,
@@ -17,6 +17,24 @@ import {
   IconX,
 } from "../components/icons/Icons";
 import { CodeCopyButton } from "../components/ui/CodeCopyButton";
+import { FrontierChart } from "../components/charts/FrontierChart";
+
+const TRUST_TIER_STYLES: Record<string, { bg: string; color: string }> = {
+  "Verified-Container": { bg: "var(--accent-soft)", color: "var(--info)" },
+  "Trace-Attested": { bg: "var(--accent-soft)", color: "var(--accent-strong)" },
+};
+
+const TrustBadge: React.FC<{ tier: string }> = ({ tier }) => {
+  const style = TRUST_TIER_STYLES[tier] ?? { bg: "var(--bg-elevated)", color: "var(--ink-secondary)" };
+  return (
+    <span
+      className="rounded-full px-2 text-[10.5px] font-medium"
+      style={{ backgroundColor: style.bg, color: style.color }}
+    >
+      {tier}
+    </span>
+  );
+};
 
 type GroupingMode = "pair" | "model" | "harness";
 type MetricKey = "index_score" | "mean_score" | "trap_rejection_pct" | "pass_rate_pct";
@@ -73,10 +91,13 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
   // Evaluate My Model modal state
   const [evalModalOpen, setEvalModalOpen] = useState(false);
 
+  const revisionRef = useRef<string | null>(null);
+
   const fetchBoard = async (withBaselines = includeBaselines) => {
     setLoading(true);
     try {
       const res = await api.getModelBenchmark(withBaselines);
+      revisionRef.current = (res as any).revision ?? null;
       setPayload(res);
     } catch {
       // ignore transient network errors
@@ -88,6 +109,22 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
   useEffect(() => {
     fetchBoard(includeBaselines);
   }, [includeBaselines]);
+
+  useEffect(() => {
+    const es = new EventSource("/api/v1/board/stream");
+    es.addEventListener("board_sync", (e: MessageEvent) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.revision && data.revision !== revisionRef.current) {
+          fetchBoard();
+        }
+      } catch {
+        // malformed event — ignore
+      }
+    });
+    es.onerror = () => es.close();
+    return () => es.close();
+  }, []);
 
   const rawEntries = useMemo(() => {
     if (!payload) return [];
@@ -262,6 +299,26 @@ astro benchmark board --by pair`;
                   带「参考基线」徽标为服务端 Harbor Docker 实跑确定性基线；仅 1 名贡献者提交的社区组合自动标注「仅 1 人」以提示样本偏差。
                 </p>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Methodology Strip */}
+        {(payload as any)?.methodology && (
+          <div
+            className="flex flex-wrap items-center gap-3 rounded-xl px-4 py-3 text-xs"
+            style={{ backgroundColor: "var(--bg-surface)" }}
+          >
+            <span className="font-medium shrink-0" style={{ color: "var(--ink-primary)" }}>
+              评测口径说明
+            </span>
+            <span style={{ color: "var(--ink-secondary)" }} className="flex-1">
+              {(payload as any).methodology.statement}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              <TrustBadge tier="Verified-Container · 容器受控盲测" />
+              <TrustBadge tier="Trace-Attested · 轨迹认证遥测" />
+              <TrustBadge tier="CLI-Inferred · 环境指纹推断" />
             </div>
           </div>
         )}
@@ -467,6 +524,13 @@ astro benchmark board --by pair`;
           )}
         </div>
 
+        {/* Frontier Chart */}
+        {((payload as any)?.frontier?.points?.length ?? 0) > 0 && (
+          <div className="surface-panel p-4">
+            <FrontierChart series={(payload as any).frontier} baselineLabel="参考基线" />
+          </div>
+        )}
+
         {/* Ranked Leaderboard Table */}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs tabular-nums">
@@ -577,6 +641,10 @@ astro benchmark board --by pair`;
                           >
                             仅 1 人
                           </span>
+                        )}
+
+                        {((row as any).trust_tiers as string[] | undefined)?.[0] && (
+                          <TrustBadge tier={((row as any).trust_tiers as string[])[0]} />
                         )}
                       </div>
                     </td>
@@ -721,6 +789,9 @@ astro benchmark board --by pair`;
                       参考基线
                     </span>
                   )}
+                  {((inspectedEntry as any).trust_tiers as string[] | undefined)?.[0] && (
+                    <TrustBadge tier={((inspectedEntry as any).trust_tiers as string[])[0]} />
+                  )}
                 </div>
                 <p className="font-mono-code text-xs" style={{ color: "var(--ink-muted)" }}>
                   综合指数 {inspectedEntry.index_score.toFixed(2)} · 过关 {inspectedEntry.tasks_solved}/
@@ -789,12 +860,17 @@ astro benchmark board --by pair`;
                   沙箱校验凭证 {inspectedRun ? `(#${inspectedRun.id} · ${inspectedRun.task_id})` : ""}
                 </span>
                 {inspectedRun && (
-                  <span
-                    className="font-mono-code rounded-full px-2.5 py-0.5 text-[11px]"
-                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--info)" }}
-                  >
-                    {inspectedRun.eval_mode} · {inspectedRun.wall_time_sec.toFixed(2)}s
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className="font-mono-code rounded-full px-2.5 py-0.5 text-[11px]"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--info)" }}
+                    >
+                      {inspectedRun.eval_mode} · {inspectedRun.wall_time_sec.toFixed(2)}s
+                    </span>
+                    {(inspectedRun as any).trust_tier && (
+                      <TrustBadge tier={(inspectedRun as any).trust_tier} />
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -845,6 +921,55 @@ astro benchmark board --by pair`;
                       </div>
                     </div>
                   </div>
+
+                  {(inspectedRun as any).trace_attestation && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
+                          轨迹认证
+                        </span>
+                        <span
+                          className="font-mono-code rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor: (inspectedRun as any).trace_attestation.trace_score >= 0.7
+                              ? "rgba(52,211,153,0.16)"
+                              : "rgba(248,113,113,0.16)",
+                            color: (inspectedRun as any).trace_attestation.trace_score >= 0.7 ? "#34d399" : "#f87171",
+                          }}
+                        >
+                          score {((inspectedRun as any).trace_attestation.trace_score * 100).toFixed(1)}%
+                        </span>
+                        {(inspectedRun as any).trace_attestation.trace_format && (
+                          <span
+                            className="font-mono-code rounded-full px-2 py-0.5 text-[10.5px]"
+                            style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-muted)" }}
+                          >
+                            {(inspectedRun as any).trace_attestation.trace_format}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {((inspectedRun as any).trace_attestation.passed_signals as string[]).map((s) => (
+                          <span
+                            key={s}
+                            className="rounded-full px-2 py-0.5 text-[10px]"
+                            style={{ backgroundColor: "rgba(52,211,153,0.12)", color: "#34d399" }}
+                          >
+                            {s}
+                          </span>
+                        ))}
+                        {((inspectedRun as any).trace_attestation.failed_signals as string[]).map((s) => (
+                          <span
+                            key={s}
+                            className="rounded-full px-2 py-0.5 text-[10px]"
+                            style={{ backgroundColor: "rgba(248,113,113,0.12)", color: "#f87171" }}
+                          >
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {inspectedRun.script_snippet && (
                     <div>

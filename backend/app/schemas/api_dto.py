@@ -62,6 +62,8 @@ class PasswordResetConfirmRequest(BaseModel):
 
 class ApiKeyCreateRequest(BaseModel):
     agent_type: str = Field(default="cli", max_length=32)
+    label: str | None = Field(default=None, max_length=64)
+    harness_hint: str | None = Field(default=None, max_length=64)
 
 
 class DemoSwitchRequest(BaseModel):
@@ -111,5 +113,6 @@ class ModelEvalBatchUploadRequest(BaseModel):
     agent_harness: str | None = Field(default=None, max_length=96)
     model_provider: str | None = Field(default=None, max_length=32)
     eval_mode: str = Field(default="harbor_docker", max_length=32)
+    trace_summary: dict[str, Any] | None = Field(default=None)
     runs: list[ModelEvalRunItemDTO] = Field(..., min_length=1, max_length=50)
 

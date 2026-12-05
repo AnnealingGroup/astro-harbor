@@ -370,7 +370,8 @@ def test_cli_local_verify_command(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    assert "Local L0+AST pre-flight OK" in res.stdout
+    assert "Local pre-flight OK" in res.stdout
+    assert "Tier1 Schema" in res.stdout and "Tier2 AST" in res.stdout
 
 
 @pytest.mark.asyncio
@@ -730,6 +731,203 @@ async def test_prod_auth_cookie_session_rate_limit_and_recovery(tmp_path: Path) 
 
 
 @pytest.mark.asyncio
+async def test_new_robots_llms_txt_x_request_id(tmp_path: Path) -> None:
+    """New-1: robots.txt and llms.txt return 200, correct content, and honour X-Request-ID."""
+    test_db = tmp_path / "test_robots.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # robots.txt contains 'llms.txt'
+            r = await client.get("/robots.txt")
+            assert r.status_code == 200
+            assert "llms.txt" in r.text
+            assert "X-Request-ID" in r.headers
+
+            # llms.txt contains 'api/v1/protocol'
+            ll = await client.get("/llms.txt")
+            assert ll.status_code == 200
+            assert "api/v1/protocol" in ll.text
+            assert "X-Request-ID" in ll.headers
+
+            # Custom request-id is echoed back
+            custom_id = "test_req_1234"
+            r2 = await client.get("/robots.txt", headers={"X-Request-ID": custom_id})
+            assert r2.headers["X-Request-ID"] == custom_id
+
+            ll2 = await client.get("/llms.txt", headers={"X-Request-ID": custom_id})
+            assert ll2.headers["X-Request-ID"] == custom_id
+
+
+@pytest.mark.asyncio
+async def test_new_protocol_endpoint(tmp_path: Path) -> None:
+    """New-2: GET /api/v1/protocol returns 5 pillars summing to 100, schema, and trust tiers."""
+    test_db = tmp_path / "test_protocol.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/v1/protocol")
+            assert r.status_code == 200
+            body = r.json()
+            assert len(body["pillar_defs"]) == 5
+            assert sum(p["weight"] for p in body["pillar_defs"]) == 100
+            assert "verdict_json_schema" in body
+            trust_tiers = body.get("trace_attestation", {}).get("trust_tiers") or []
+            assert any("Trace-Attested" in str(t) for t in trust_tiers)
+
+
+@pytest.mark.asyncio
+async def test_new_agent_work_endpoint(tmp_path: Path) -> None:
+    """New-3: GET /api/v1/agent/work returns priority_targets list and 6 harbor_tasks."""
+    test_db = tmp_path / "test_agentwork.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/v1/agent/work")
+            assert r.status_code == 200
+            body = r.json()
+            assert isinstance(body["priority_targets"], list)
+            assert len(body["harbor_tasks"]) == 6
+
+
+@pytest.mark.asyncio
+async def test_new_techniques_endpoint(tmp_path: Path) -> None:
+    """New-4: GET /api/v1/techniques returns total_count >= 5 with at least one promoted_challenge."""
+    test_db = tmp_path / "test_techniques.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # First seed a promoted challenge via the existing e2e flow
+            # (re-use seeded demo data: challenges are seeded during lifespan startup)
+            r = await client.get("/api/v1/techniques")
+            assert r.status_code == 200
+            body = r.json()
+            assert body["total_count"] >= 5
+            assert any(it.get("source") == "promoted_challenge" for it in body["items"])
+
+
+@pytest.mark.asyncio
+async def test_new_leaderboard_structure(tmp_path: Path) -> None:
+    """New-5: GET /api/v1/leaderboard has pillar_defs, frontier.points list, all_submissions, gate_a_board row with 5-key pillars."""
+    test_db = tmp_path / "test_lb_struct.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/v1/leaderboard")
+            assert r.status_code == 200
+            body = r.json()
+            assert "pillar_defs" in body
+            assert isinstance(body["frontier"]["points"], list)
+            assert isinstance(body["all_submissions"], list)
+            if body["gate_a_board"]:
+                first_row = body["gate_a_board"][0]
+                assert len(first_row["pillars"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_new_model_benchmark_structure(tmp_path: Path) -> None:
+    """New-6: GET /api/v1/model-benchmark has methodology, frontier, and by_pair[0].trust_tiers."""
+    test_db = tmp_path / "test_mb_struct.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/v1/model-benchmark")
+            assert r.status_code == 200
+            body = r.json()
+            assert "methodology" in body
+            assert "frontier" in body
+            assert len(body["by_pair"]) >= 1
+            assert "trust_tiers" in body["by_pair"][0]
+
+
+def test_new_trace_verifier_unit() -> None:
+    """New-7: Unit tests for verify_trace_attestation covering all three trust tiers."""
+    from datetime import datetime, timezone, timedelta
+    from backend.app.services.trace_verifier import verify_trace_attestation
+
+    # None -> CLI-Inferred, has_trace False
+    result = verify_trace_attestation(None)
+    assert result["trust_tier"] == "CLI-Inferred"
+    assert result["has_trace"] is False
+
+    # Good summary -> Trace-Attested, trace_score == 100
+    now = datetime.now(timezone.utc)
+    script_text = "x" * 200  # 200 chars of script text
+    anchor = script_text[:20]   # 20-char substring of script_text
+    good_summary = {
+        "step_count": 10,
+        "typed_step_types": ["user", "assistant", "tool_result"],
+        "tool_call_count": 3,
+        "paired_tool_call_count": 3,
+        "first_ts": (now - timedelta(minutes=10)).isoformat(),
+        "last_ts": now.isoformat(),
+        "detected_model": "claude-opus-4",
+        "stdout_anchor_excerpt": anchor,
+    }
+    result2 = verify_trace_attestation(good_summary, script_text=script_text)
+    assert result2["trust_tier"] == "Trace-Attested"
+    assert result2["trace_score"] == 100
+
+    # eval_mode harbor_docker -> Verified-Container
+    result3 = verify_trace_attestation(None, eval_mode="harbor_docker")
+    assert result3["trust_tier"] == "Verified-Container"
+
+
+@pytest.mark.asyncio
+async def test_new_auth_key_agent_type_and_label(tmp_path: Path) -> None:
+    """New-8: Authenticated POST /api/v1/auth/keys with agent_type=agent and label echoed; GET /api/v1/auth/keys includes it."""
+    test_db = tmp_path / "test_auth_keys.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "handle": "agent_key_tester",
+                    "display_name": "Agent Key Tester",
+                    "password": "agent_password_123",
+                    "agent_type": "cli",
+                },
+            )
+            assert reg.status_code == 200
+            api_key = reg.json()["api_key"]
+
+            new_k = await client.post(
+                "/api/v1/auth/keys",
+                json={"agent_type": "agent", "label": "Codex main"},
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+            assert new_k.status_code == 200
+            kdata = new_k.json()
+            assert kdata["api_key"].startswith("astro_ag_")
+            assert kdata.get("label") == "Codex main"
+
+            keys = (await client.get("/api/v1/auth/keys", headers={"Authorization": f"Bearer {api_key}"})).json()
+            assert any(k.get("label") == "Codex main" for k in keys)
+
+
+def test_new_bubblewrap_is_available() -> None:
+    """New-9: BubblewrapSandbox.is_available() returns a bool without raising."""
+    from verifier_engine.sandbox import BubblewrapSandbox
+
+    result = BubblewrapSandbox.is_available()
+    assert isinstance(result, bool)
+
+
+@pytest.mark.asyncio
 async def test_auto_telemetry_detection_and_normalization(tmp_path: Path) -> None:
     """Verify automatic server-side Model, Agent Harness (e.g. Codex/CudaX, Claude Code), and Provider recognition."""
     from backend.app.services.rate_limit import rate_limiter
@@ -801,3 +999,46 @@ async def test_auto_telemetry_detection_and_normalization(tmp_path: Path) -> Non
 
 
 
+
+
+def test_cli_trace_discovery_scoped_to_running_harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Trace discovery must only attribute the running harness's own session (never another agent's)."""
+    import json as _json
+    import os as _os
+    import time as _time
+
+    from cli.astro_harbor_cli import telemetry as tel
+
+    home = tmp_path / "home"
+    claude_proj = home / ".claude" / "projects" / "-work-proj"
+    claude_proj.mkdir(parents=True)
+    mine = claude_proj / "sess-mine.jsonl"
+    other = claude_proj / "sess-other.jsonl"
+    mine.write_text(
+        _json.dumps({"type": "assistant", "message": {"model": "claude-old", "content": []}}) + "\n"
+        + _json.dumps({"type": "assistant", "message": {"model": "claude-new", "content": [{"type": "tool_use"}]}}) + "\n"
+    )
+    other.write_text(_json.dumps({"type": "assistant", "message": {"model": "claude-other"}}) + "\n")
+    agy = home / ".gemini" / "antigravity" / "brain" / "c1" / ".system_generated" / "logs"
+    agy.mkdir(parents=True)
+    (agy / "transcript.jsonl").write_text(_json.dumps({"type": "PLANNER_RESPONSE", "model": "gemini-x"}) + "\n")
+    now = _time.time()
+    _os.utime(mine, (now - 60, now - 60))
+    _os.utime(other, (now - 30, now - 30))  # newer, but not the running session
+
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.delenv("ASTRO_TRACE_PATH", raising=False)
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-mine")
+    monkeypatch.chdir(tmp_path)
+
+    t = tel.discover_recent_session_trace(harness_hint="Claude Code")
+    assert t is not None and t["trace_format"] == "claude_code"
+    assert t["detected_model"] == "claude-new"  # latest model in the session wins
+    assert t["tool_call_count"] == 1
+
+    t2 = tel.discover_recent_session_trace(harness_hint="Antigravity")
+    assert t2 is not None and t2["detected_model"] == "gemini-x"
+
+    assert tel.discover_recent_session_trace(harness_hint="Codex CLI") is None

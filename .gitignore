@@ -45,3 +45,5 @@ docker_volumes/
 .DS_Store
 *.tsbuildinfo
 Thumbs.db
+*.db-shm
+*.db-wal

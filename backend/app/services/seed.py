@@ -19,6 +19,7 @@ from backend.app.db.models import (
     CreditLedger,
     ModelEvalRun,
     ObservatorySlot,
+    PeerChallenge,
     Submission,
     Task,
     ToiTarget,
@@ -618,6 +619,18 @@ async def seed_initial_data(session: AsyncSession) -> None:
                 points_delta=60.0,
                 evidence_hash=hashlib.sha256(b"TOI-3793.01-cross").hexdigest()[:24],
                 note="独立跨队复跑确认 TOI-3793.01 食双星结论",
+            ),
+            PeerChallenge(
+                target_submission_id=sub_4108_flawed.id,
+                toi_id="TOI-4108.01",
+                challenger_id=u_skeptic.id,
+                cert_type="CERT_LOW_SNR_SPECTRUM",
+                reason="LAMOST 序列含低信噪比坏夜光谱误导，剔除坏夜后视向速度漂移回落，真实归因系 10 角秒内亮邻星稀释混叠。",
+                cert_params_json={"snr_threshold": 8.0, "min_valid_nights": 2},
+                stake_amount=50.0,
+                verdict_status="UPHELD",
+                adjudication_reason="经核验低 SNR 坏夜剔除后 ΔRV 变化超过 3 km/s 阈值，原判例受坏夜干扰，已升级为长期排假规则。",
+                rule_promoted=True,
             ),
         ]
     )

@@ -23,6 +23,24 @@ export interface FunnelOverview {
   upheld_challenges_count: number;
 }
 
+export interface GateASubmissionRow {
+  submission_id: number;
+  author: string;
+  handle: string;
+  status: string;
+  eval_state: string;
+  zero_reason?: string | null;
+  counts_toward_quota: boolean;
+  score_100: number;
+  pillars: Record<string, number>;
+  model_name?: string | null;
+  agent_harness?: string | null;
+  trust_tier?: string;
+  sandbox_mode?: string;
+  duration_sec: number;
+  created_at: string;
+}
+
 export interface GateABoardEntry {
   user_id: number;
   handle: string;
@@ -34,6 +52,12 @@ export interface GateABoardEntry {
   l1_trap_rejection_rate: number;
   l1_rv_amp_mae_kms: number;
   created_at: string;
+  delta_vs_baseline?: number;
+  pillars?: Record<string, number>;
+  model_name?: string | null;
+  agent_harness?: string | null;
+  trust_tier?: string;
+  sandbox_mode?: string;
 }
 
 export interface ApiKeyMeta {
@@ -43,6 +67,8 @@ export interface ApiKeyMeta {
   is_active: boolean;
   created_at: string;
   api_key?: string;
+  label?: string | null;
+  harness_hint?: string | null;
 }
 
 export interface LeaderboardPayload {
@@ -50,6 +76,12 @@ export interface LeaderboardPayload {
   main_board: PublicUser[];
   skeptic_board: PublicUser[];
   credit_ledger: any[];
+  updated_at?: string;
+  revision?: string;
+  baseline_score?: number;
+  pillar_defs?: import("../components/charts/PillarBars").PillarDef[];
+  frontier?: import("../components/charts/FrontierChart").FrontierSeries;
+  all_submissions?: GateASubmissionRow[];
 }
 
 export interface HarborTaskMeta {
@@ -293,13 +325,13 @@ export const api = {
     }),
   getMe: (apiKey?: string) => reqJson<PublicUser>("/auth/me", undefined, apiKey),
   listKeys: (apiKey?: string) => reqJson<ApiKeyMeta[]>("/auth/keys", undefined, apiKey),
-  createKey: (agentType: string, apiKey?: string) =>
+  createKey: (agentType: string, apiKey?: string, label?: string, harnessHint?: string) =>
     reqJson<ApiKeyMeta>(
       "/auth/keys",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agent_type: agentType }),
+        body: JSON.stringify({ agent_type: agentType, label, harness_hint: harnessHint }),
       },
       apiKey
     ),

@@ -50,7 +50,9 @@ class ApiKey(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     key_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     key_prefix: Mapped[str] = mapped_column(String(24))
-    agent_type: Mapped[str] = mapped_column(String(32), default="cli")  # openclaw | codex | cli | web
+    agent_type: Mapped[str] = mapped_column(String(32), default="cli")  # openclaw | codex | cli | web | agent
+    label: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    harness_hint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     rate_limit_rpm: Mapped[int] = mapped_column(Integer, default=60)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -138,6 +140,11 @@ class Submission(Base):
     script_uri: Mapped[str] = mapped_column(String(512))
     stake_amount: Mapped[float] = mapped_column(Float, default=0.0)
     status: Mapped[str] = mapped_column(String(32), default="QUEUED")  # QUEUED|RUNNING|VERIFIED|FAILED|CHALLENGE_WINDOW|CROSS_CONFIRMED|REFUTED
+    eval_state: Mapped[str] = mapped_column(String(32), default="QUEUED")  # QUEUED|EVALUATING|PROVISIONAL|SCORED|ZEROED|EVAL_FAILED
+    zero_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    counts_toward_quota: Mapped[bool] = mapped_column(Boolean, default=True)
+    trust_tier: Mapped[str] = mapped_column(String(32), default="CLI-Inferred")
+    trace_attestation_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     public_reward: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -231,6 +238,8 @@ class ModelEvalRun(Base):
     token_usage: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_reference_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
     eval_mode: Mapped[str] = mapped_column(String(32), default="harbor_docker")
+    trust_tier: Mapped[str] = mapped_column(String(32), default="Verified-Container")
+    trace_attestation_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     verifier_flags_json: Mapped[list] = mapped_column(JSON, default=list)
     reward_detail_json: Mapped[dict] = mapped_column(JSON, default=dict)
     script_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
