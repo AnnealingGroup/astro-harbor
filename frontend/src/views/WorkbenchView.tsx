@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, PublicUser, StreamSubmissionEvent, ToiDossier, ToiSummary } from "../api/client";
 import { GaiaRvPhaseChart, LamostSpectrumChart, TessLightcurveChart } from "../components/charts/AstroCharts";
-import { IconBolt, IconTrophy, IconUpload, IconWaveform } from "../components/icons/Icons";
+import { IconBolt, IconTerminal, IconTrophy, IconWaveform } from "../components/icons/Icons";
 import { OrbitalTransitCanvas } from "../components/space/OrbitalTransitCanvas";
 import { PillSelect, StatusPill, Tooltip } from "../components/ui/Controls";
 
@@ -163,21 +163,19 @@ export const WorkbenchView: React.FC<{
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <Tooltip label="上传本星 reproduce.py + verdict.json，或填入示范脚本后核验打分">
+                    <Tooltip label="获取本星 astro CLI 认领、预检与提交命令">
                       <button
                         type="button"
-                        disabled={!user}
                         onClick={() => onOpenSubmitModal("gate_b", dossier)}
                         className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
                         style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                       >
-                        <IconUpload size={14} />
-                        <span>上传 / 提交验算</span>
+                        <IconTerminal size={14} />
+                        <span>CLI 提交本星</span>
                       </button>
                     </Tooltip>
                     <button
                       type="button"
-                      disabled={!user}
                       onClick={() => onOpenSubmitModal("gate_a", dossier)}
                       className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
                       style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}

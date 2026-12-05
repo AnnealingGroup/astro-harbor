@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   api,
-  HarborTaskMeta,
   ModelBenchmarkEntry,
   ModelBenchmarkPayload,
   ModelEvalRunDetail,
@@ -9,15 +8,11 @@ import {
 } from "../api/client";
 import {
   IconBolt,
-  IconCheck,
   IconChevronDown,
   IconChevronUp,
-  IconCopy,
   IconCpu,
   IconInfo,
   IconLayers,
-  IconPlay,
-  IconShieldCheck,
   IconTerminal,
   IconX,
 } from "../components/icons/Icons";
@@ -77,16 +72,8 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
 
   // Evaluate My Model modal state
   const [evalModalOpen, setEvalModalOpen] = useState(false);
-  const [evalTab, setEvalTab] = useState<"cli" | "upload">("cli");
-  const [cliCopied, setCliCopied] = useState(false);
-  const [uploadModel, setUploadModel] = useState("");
-  const [uploadHarness, setUploadHarness] = useState("Antigravity");
-  const [uploadTaskId, setUploadTaskId] = useState("t2-toi-vet-0001");
-  const [uploadScore, setUploadScore] = useState("96.5");
-  const [uploadWallSec, setUploadWallSec] = useState("4.2");
-  const [uploadPassed, setUploadPassed] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [uploadNotice, setUploadNotice] = useState("");
+  const [cliModel, setCliModel] = useState("Claude Opus 4");
+  const [cliHarness, setCliHarness] = useState("Claude Code");
 
   const fetchBoard = async (withBaselines = includeBaselines) => {
     setLoading(true);
@@ -160,59 +147,18 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
     }
   };
 
-  const cliEvalSnippet = `# 1. 使用 astro CLI 登录并在本地预检后带模型与 Harness 标记上榜
-astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech"}/api/v1
-astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py \\
-  --model "Claude Opus 4" --harness "Claude Code"
+  const originUrl = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
+  const modelFlag = cliModel.trim() ? ` --model "${cliModel.trim()}"` : "";
+  const harnessFlag = cliHarness.trim() ? ` --harness "${cliHarness.trim()}"` : "";
+  const cliGateASnippet = `# 方式 A：提交 Gate A 通用算法时携带模型与 Harness 标记（验证通过后自动同步计入 T3）
+astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${originUrl}/api/v1
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py${modelFlag}${harnessFlag}`;
 
-# 2. 或直接上传标准化 6 题 Harbor 评测 JSON 报告
-astro benchmark upload ./bench_report.json`;
+  const cliBenchSnippet = `# 方式 B：上传标准化 Harbor v1.0 评测 JSON 报告并查看总榜
+astro benchmark upload ./bench_report.json
+astro benchmark board --by pair`;
 
-  const handleCopyCli = async () => {
-    await navigator.clipboard.writeText(cliEvalSnippet);
-    setCliCopied(true);
-    setTimeout(() => setCliCopied(false), 1800);
-  };
-
-  const handleUploadSubmit = async () => {
-    if (!user) {
-      setUploadNotice("请先登录账号后再上传评测结果");
-      return;
-    }
-    if (!uploadModel.trim() || !uploadHarness.trim()) {
-      setUploadNotice("请填写模型名称与 Agent Harness");
-      return;
-    }
-    const scoreNum = Math.max(0, Math.min(100, Number(uploadScore) || 0));
-    const wallNum = Math.max(0.1, Number(uploadWallSec) || 1.0);
-    setUploading(true);
-    setUploadNotice("");
-    try {
-      await api.uploadModelEvalRuns(
-        {
-          model_name: uploadModel.trim(),
-          agent_harness: uploadHarness.trim(),
-          eval_mode: "self_reported",
-          runs: [
-            {
-              task_id: uploadTaskId,
-              passed: uploadPassed,
-              reward: Number((scoreNum / 100).toFixed(4)),
-              score_100: scoreNum,
-              wall_time_sec: wallNum,
-            },
-          ],
-        },
-        apiKey
-      );
-      setUploadNotice("已提交评测记录并刷新榜单");
-      await fetchBoard(includeBaselines);
-    } catch (e: any) {
-      setUploadNotice(e.message || "上传失败");
-    } finally {
-      setUploading(false);
-    }
-  };
+  const agentBenchPrompt = `请读取 ${originUrl}/api/v1/skill.md 并使用 astro CLI 为 ${cliModel.trim() || "当前模型"}（Harness: ${cliHarness.trim() || "Agent CLI"}）运行 Gate A 盲测并上报模型评测记录。`;
 
   // Chart geometry
   const chartRows = visibleEntries.slice(0, 12);
@@ -435,7 +381,7 @@ astro benchmark upload ./bench_report.json`;
             </div>
           ) : chartRows.length === 0 ? (
             <div className="flex h-44 flex-col items-center justify-center gap-2 text-xs" style={{ color: "var(--ink-muted)" }}>
-              <span>当前筛选条件下暂无已标注模型的评测记录（可开启「参考基线」或点击「评测我的模型」上传）。</span>
+              <span>当前筛选条件下暂无已标注模型的评测记录（可开启「参考基线」或通过 astro CLI 提交评测结果）。</span>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -931,7 +877,7 @@ astro benchmark upload ./bench_report.json`;
         </div>
       )}
 
-      {/* Evaluate My Model Modal */}
+      {/* Evaluate My Model CLI Guide Modal */}
       {evalModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
@@ -943,11 +889,19 @@ astro benchmark upload ./bench_report.json`;
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold">评测模型与 Agent Harness 并上榜</h3>
-                <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-                  可通过 astro CLI 附带模型与 Harness 标记提交或上传评测报告，也可在此直接提交单题评测结果。
-                </p>
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="flex h-9 w-9 items-center justify-center rounded-xl"
+                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                >
+                  <IconTerminal size={17} />
+                </span>
+                <div>
+                  <h3 className="text-base font-semibold">通过 astro CLI / Agent 评测并上榜</h3>
+                  <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
+                    所有模型 × Agent Harness 榜单数据均来自命令行评测上报或带模型标记的 Gate A 沙箱验证。
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -960,208 +914,105 @@ astro benchmark upload ./bench_report.json`;
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
-                <button
-                  type="button"
-                  onClick={() => setEvalTab("cli")}
-                  className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium"
-                  style={{
-                    backgroundColor: evalTab === "cli" ? "var(--bg-elevated)" : "transparent",
-                    color: evalTab === "cli" ? "var(--ink-primary)" : "var(--ink-secondary)",
-                  }}
-                >
-                  <IconTerminal size={13} />
-                  <span>Harbor Docker 命令行评测</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEvalTab("upload")}
-                  className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium"
-                  style={{
-                    backgroundColor: evalTab === "upload" ? "var(--bg-elevated)" : "transparent",
-                    color: evalTab === "upload" ? "var(--ink-primary)" : "var(--ink-secondary)",
-                  }}
-                >
-                  <IconShieldCheck size={13} />
-                  <span>快速提交单题评测记录</span>
-                </button>
-              </div>
-
-              {!user && (
+            {!apiKey && (
+              <div className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs" style={{ backgroundColor: "var(--bg-surface)" }}>
+                <span style={{ color: "var(--ink-secondary)" }}>
+                  {user ? "前往账号面板生成 CLI API Key 后即可执行命令行上传" : "请先登录账号面板获取 CLI API Key"}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
                     setEvalModalOpen(false);
                     onOpenAccount();
                   }}
-                  className="interactive-btn rounded-full px-3 py-1 text-xs font-medium"
+                  className="interactive-btn shrink-0 rounded-full px-3 py-1 text-xs font-medium"
                   style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
                 >
-                  登录 / 获取 Key
+                  获取 CLI API Key
                 </button>
-              )}
-            </div>
-
-            {evalTab === "cli" ? (
-              <div className="surface-panel space-y-3 p-4 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold">运行 6 题全量 Docker 评测并自动上传</span>
-                  <button
-                    type="button"
-                    onClick={handleCopyCli}
-                    className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium"
-                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                  >
-                    {cliCopied ? <IconCheck size={13} /> : <IconCopy size={13} />}
-                    <span>{cliCopied ? "已复制命令" : "复制命令"}</span>
-                  </button>
-                </div>
-                <pre
-                  className="font-mono-code overflow-x-auto rounded-xl p-3 text-[11px] leading-relaxed"
-                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                >
-                  {cliEvalSnippet}
-                </pre>
-                <p className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                  说明：也可在提交 Gate A 算法时填写「模型名称」与「Agent Harness」，验证通过后将自动同步计入 T3 盲测能力维。
-                </p>
-              </div>
-            ) : (
-              <div className="surface-panel space-y-3 p-4 text-xs">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label htmlFor="eval-model-input" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                      模型名称
-                    </label>
-                    <input
-                      id="eval-model-input"
-                      type="text"
-                      value={uploadModel}
-                      onChange={(e) => setUploadModel(e.target.value)}
-                      placeholder="例如：Claude Opus 4 / DeepSeek-R1"
-                      className="w-full rounded-xl px-3 py-2 text-xs outline-none"
-                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="eval-harness-input" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                      Agent Harness
-                    </label>
-                    <input
-                      id="eval-harness-input"
-                      type="text"
-                      value={uploadHarness}
-                      onChange={(e) => setUploadHarness(e.target.value)}
-                      placeholder="例如：Antigravity / Codex CLI"
-                      className="w-full rounded-xl px-3 py-2 text-xs outline-none"
-                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                    />
-                  </div>
-                </div>
-
-                {/* Custom Task Pill Selector (No native <select>) */}
-                <div className="space-y-1.5">
-                  <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                    选择 Harbor 任务
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {(payload?.task_catalog || []).map((t: HarborTaskMeta) => {
-                      const active = uploadTaskId === t.task_id;
-                      return (
-                        <button
-                          key={t.task_id}
-                          type="button"
-                          onClick={() => setUploadTaskId(t.task_id)}
-                          className="interactive-btn font-mono-code rounded-full px-2.5 py-1 text-[11px]"
-                          style={{
-                            backgroundColor: active ? "var(--accent-soft)" : "var(--bg-elevated)",
-                            color: active ? "var(--accent-strong)" : "var(--ink-secondary)",
-                          }}
-                        >
-                          {t.tier} · {t.task_id}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="space-y-1">
-                    <label htmlFor="eval-score-input" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                      得分 (0–100)
-                    </label>
-                    <input
-                      id="eval-score-input"
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.1"
-                      value={uploadScore}
-                      onChange={(e) => setUploadScore(e.target.value)}
-                      className="font-mono-code w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label htmlFor="eval-wall-input" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                      耗时 (秒)
-                    </label>
-                    <input
-                      id="eval-wall-input"
-                      type="number"
-                      min={0.1}
-                      step="0.1"
-                      value={uploadWallSec}
-                      onChange={(e) => setUploadWallSec(e.target.value)}
-                      className="font-mono-code w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>判定结果</div>
-                    <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-elevated)" }}>
-                      {[
-                        { val: true, label: "通过 PASS" },
-                        { val: false, label: "未过 FAIL" },
-                      ].map((opt) => (
-                        <button
-                          key={String(opt.val)}
-                          type="button"
-                          onClick={() => setUploadPassed(opt.val)}
-                          className="interactive-btn rounded-full px-2.5 py-1 text-[11px]"
-                          style={{
-                            backgroundColor: uploadPassed === opt.val ? "var(--accent-soft)" : "transparent",
-                            color: uploadPassed === opt.val ? "var(--accent-strong)" : "var(--ink-muted)",
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {uploadNotice && (
-                  <div className="text-xs font-medium" style={{ color: "var(--info)" }}>
-                    {uploadNotice}
-                  </div>
-                )}
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={uploading}
-                    onClick={handleUploadSubmit}
-                    className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                  >
-                    <IconPlay size={13} />
-                    <span>{uploading ? "正在上传..." : "写入评测排行榜"}</span>
-                  </button>
-                </div>
               </div>
             )}
+
+            {/* Dynamic Model & Harness Command Formatter */}
+            <div className="surface-panel grid gap-3 p-3.5 text-xs sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="eval-cli-model" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                  模型名称
+                </label>
+                <input
+                  id="eval-cli-model"
+                  type="text"
+                  value={cliModel}
+                  onChange={(e) => setCliModel(e.target.value)}
+                  placeholder="例如：Claude Opus 4 / Gemini 2.5 Pro"
+                  className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {["Gemini 2.5 Pro", "Claude Opus 4", "GPT-5", "DeepSeek-R1", "Qwen3"].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setCliModel(m)}
+                      className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
+                      style={{
+                        backgroundColor: cliModel === m ? "var(--accent-soft)" : "var(--bg-elevated)",
+                        color: cliModel === m ? "var(--accent-strong)" : "var(--ink-muted)",
+                      }}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="eval-cli-harness" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                  Agent Harness
+                </label>
+                <input
+                  id="eval-cli-harness"
+                  type="text"
+                  value={cliHarness}
+                  onChange={(e) => setCliHarness(e.target.value)}
+                  placeholder="例如：Antigravity / Claude Code / Codex CLI"
+                  className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {["Antigravity", "Claude Code", "Codex CLI", "OpenClaw"].map((h) => (
+                    <button
+                      key={h}
+                      type="button"
+                      onClick={() => setCliHarness(h)}
+                      className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
+                      style={{
+                        backgroundColor: cliHarness === h ? "var(--accent-soft)" : "var(--bg-elevated)",
+                        color: cliHarness === h ? "var(--accent-strong)" : "var(--ink-muted)",
+                      }}
+                    >
+                      {h}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              {[cliGateASnippet, cliBenchSnippet, agentBenchPrompt].map((snippet, idx) => (
+                <div key={idx} className="relative">
+                  <pre
+                    className="font-mono-code overflow-x-auto rounded-xl p-3 pr-11 text-[11px] leading-relaxed whitespace-pre-wrap"
+                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                  >
+                    {snippet}
+                  </pre>
+                  <div className="absolute right-2 top-2 z-10">
+                    <CodeCopyButton text={snippet} />
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

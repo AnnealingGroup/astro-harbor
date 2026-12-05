@@ -329,7 +329,7 @@ export const App: React.FC = () => {
         onSwitchDemo={switchRole}
       />
 
-      {/* Submission & Gate A Ranking Modal */}
+      {/* CLI / Agent Submission Guide Modal */}
       <SubmissionModal
         open={submitModalOpen}
         initialTrack={submitTrack}
@@ -337,9 +337,9 @@ export const App: React.FC = () => {
         apiKey={apiKey}
         user={user}
         onClose={() => setSubmitModalOpen(false)}
-        onCompleted={(evt) => {
-          setLastSubmitEvt(evt);
-          refreshCurrentUser();
+        onOpenAccount={() => {
+          setSubmitModalOpen(false);
+          setAccountModalOpen(true);
         }}
       />
 
