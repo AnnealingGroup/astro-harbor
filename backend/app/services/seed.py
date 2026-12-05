@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,9 +32,36 @@ def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
+def hash_password(raw_password: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", raw_password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return f"pbkdf2_sha256${salt}${digest}"
+
+
+def verify_password(raw_password: str, stored_hash: str | None) -> bool:
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    _, salt, expected = parts
+    digest = hashlib.pbkdf2_hmac("sha256", raw_password.encode("utf-8"), salt.encode("utf-8"), 120_000).hex()
+    return hmac.compare_digest(digest, expected)
+
+
 async def seed_initial_data(session: AsyncSession) -> None:
     existing_task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
     if existing_task is not None:
+        # Backfill password_hash on seeded demo accounts if upgrading an older DB
+        demo_handles = ["demo_explorer", "demo_skeptic", "naoc_expert", "nova_agent"]
+        demo_rows = (await session.execute(select(User).where(User.handle.in_(demo_handles)))).scalars().all()
+        changed = False
+        for row in demo_rows:
+            if not row.password_hash:
+                row.password_hash = hash_password("demo1234")
+                changed = True
+        if changed:
+            await session.commit()
         return
 
     ds_dir = settings.dataset_dir
@@ -43,9 +72,11 @@ async def seed_initial_data(session: AsyncSession) -> None:
         build_dataset(ds_dir.parent, seed=42)
 
     # 1. Demo Users (contestant, skeptic, expert)
+    demo_pw = hash_password("demo1234")
     u_contestant = User(
         handle="demo_explorer",
         display_name="林栖（天文爱好者 + Agent）",
+        password_hash=demo_pw,
         role="contestant",
         hidden_trust_alpha=6.0,
         hidden_trust_beta=1.0,
@@ -56,6 +87,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
     u_skeptic = User(
         handle="demo_skeptic",
         display_name="沈星（猎假侦探）",
+        password_hash=demo_pw,
         role="skeptic",
         hidden_trust_alpha=8.0,
         hidden_trust_beta=1.0,
@@ -66,6 +98,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
     u_expert = User(
         handle="naoc_expert",
         display_name="张研究员（兴隆台值班专家）",
+        password_hash=demo_pw,
         role="expert",
         hidden_trust_alpha=15.0,
         hidden_trust_beta=1.0,
@@ -76,6 +109,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
     u_alt = User(
         handle="nova_agent",
         display_name="Nova-42（自动化智能体）",
+        password_hash=demo_pw,
         role="contestant",
         hidden_trust_alpha=3.0,
         hidden_trust_beta=2.0,

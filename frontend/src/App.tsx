@@ -12,11 +12,13 @@ import {
   IconTelescope,
   IconTerminal,
   IconTrophy,
+  IconUser,
   IconWaveform,
   IconX,
 } from "./components/icons/Icons";
 import { StarfieldCanvas } from "./components/space/StarfieldCanvas";
-import { PillSelect, Tooltip } from "./components/ui/Controls";
+import { AccountModal } from "./components/ui/AccountModal";
+import { Tooltip } from "./components/ui/Controls";
 import { HelpDrawer } from "./components/ui/HelpDrawer";
 import { MarkdownMath } from "./components/ui/MarkdownMath";
 import { SubmissionModal } from "./components/ui/SubmissionModal";
@@ -31,7 +33,6 @@ type TabId = "overview" | "workbench" | "attack" | "observatory" | "leaderboard"
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>("overview");
   const [dark, setDark] = useState<boolean>(true);
-  const [role, setRole] = useState<"contestant" | "skeptic" | "expert">("contestant");
   const [user, setUser] = useState<PublicUser | null>(null);
   const [apiKey, setApiKey] = useState<string>("");
   const [funnel, setFunnel] = useState<FunnelOverview | null>(null);
@@ -39,6 +40,7 @@ export const App: React.FC = () => {
 
   const [skillModalOpen, setSkillModalOpen] = useState(false);
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [skillMd, setSkillMd] = useState<string>("");
   const [copied, setCopied] = useState(false);
 
@@ -51,19 +53,66 @@ export const App: React.FC = () => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
+  const applySession = (u: PublicUser, key: string) => {
+    setUser(u);
+    setApiKey(key);
+    try {
+      localStorage.setItem("astro_harbor_api_key", key);
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
   const switchRole = async (r: "contestant" | "skeptic" | "expert") => {
-    setRole(r);
     try {
       const res = await api.demoSwitch(r);
-      setUser(res.user);
-      setApiKey(res.api_key);
+      applySession(res.user, res.api_key);
     } catch {
       // ignore during initial boot
     }
   };
 
+  const refreshCurrentUser = async () => {
+    if (!apiKey) return;
+    try {
+      const u = await api.getMe(apiKey);
+      setUser(u);
+    } catch {
+      // keep existing state on transient error
+    }
+  };
+
+  const logoutSession = () => {
+    setUser(null);
+    setApiKey("");
+    try {
+      localStorage.removeItem("astro_harbor_api_key");
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
-    switchRole("contestant");
+    const bootAuth = async () => {
+      let savedKey = "";
+      try {
+        savedKey = localStorage.getItem("astro_harbor_api_key") || "";
+      } catch {
+        savedKey = "";
+      }
+      if (savedKey) {
+        try {
+          const me = await api.getMe(savedKey);
+          setUser(me);
+          setApiKey(savedKey);
+          return;
+        } catch {
+          // stale/revoked saved key; fall back to default demo contestant
+        }
+      }
+      await switchRole("contestant");
+    };
+    bootAuth();
     api.getFunnel().then(setFunnel).catch(() => {});
   }, []);
 
@@ -164,16 +213,21 @@ export const App: React.FC = () => {
                 </button>
               )}
 
-              <PillSelect
-                ariaLabel="切换演示身份"
-                value={role}
-                onChange={(v) => switchRole(v as "contestant" | "skeptic" | "expert")}
-                options={[
-                  { value: "contestant", label: "参赛者（林栖 + AI）" },
-                  { value: "skeptic", label: "猎假侦探（沈星）" },
-                  { value: "expert", label: "台里专家（兴隆站）" },
-                ]}
-              />
+              <Tooltip label="登录 / 注册、切换身份或管理 CLI API Key">
+                <button
+                  type="button"
+                  aria-label="账号与 CLI 鉴权"
+                  onClick={() => setAccountModalOpen(true)}
+                  className="interactive-btn inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+                >
+                  <IconUser size={14} />
+                  <span>{user ? user.display_name.split("（")[0] : "登录 / 注册"}</span>
+                  {user?.gate_a_certified && (
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--info)" }} />
+                  )}
+                </button>
+              </Tooltip>
 
               <Tooltip label="规则百科与积分说明">
                 <button
@@ -239,16 +293,27 @@ export const App: React.FC = () => {
             />
           )}
           {tab === "attack" && (
-            <AttackArenaView apiKey={apiKey} user={user} onRefreshUser={() => switchRole(role)} />
+            <AttackArenaView apiKey={apiKey} user={user} onRefreshUser={refreshCurrentUser} />
           )}
           {tab === "observatory" && (
-            <ObservatoryView apiKey={apiKey} user={user} dark={dark} onRefreshUser={() => switchRole(role)} />
+            <ObservatoryView apiKey={apiKey} user={user} dark={dark} onRefreshUser={refreshCurrentUser} />
           )}
           {tab === "leaderboard" && (
             <LeaderboardView onOpenGateASubmit={() => openSubmitModal("gate_a", null)} />
           )}
         </main>
       </div>
+
+      {/* Unified Account, Register/Login & API Key Modal */}
+      <AccountModal
+        open={accountModalOpen}
+        user={user}
+        apiKey={apiKey}
+        onClose={() => setAccountModalOpen(false)}
+        onAuthSuccess={applySession}
+        onLogout={logoutSession}
+        onSwitchDemo={switchRole}
+      />
 
       {/* Submission & Gate A Ranking Modal */}
       <SubmissionModal
@@ -260,7 +325,7 @@ export const App: React.FC = () => {
         onClose={() => setSubmitModalOpen(false)}
         onCompleted={(evt) => {
           setLastSubmitEvt(evt);
-          switchRole(role);
+          refreshCurrentUser();
         }}
       />
 

@@ -33,14 +33,16 @@ from backend.app.db.models import (
 from backend.app.db import session as db_session
 from backend.app.db.session import get_session
 from backend.app.schemas.api_dto import (
+    ApiKeyCreateRequest,
     ChallengeCreateRequest,
     ClaimBatchRequest,
     DemoSwitchRequest,
+    LoginRequest,
     ObservatoryCallbackRequest,
     RegisterRequest,
 )
 from backend.app.services.lttb import lttb_downsample
-from backend.app.services.seed import hash_api_key
+from backend.app.services.seed import hash_api_key, hash_password, verify_password
 from backend.app.services.storage import LocalArtifactStore
 from verifier_engine.grader import evaluate_submission
 from verifier_engine.observatory import XinglongDigitalTwinAdapter
@@ -118,7 +120,14 @@ async def register_user(body: RegisterRequest, session: AsyncSession = Depends(g
     existing = await session.scalar(select(User).where(User.handle == body.handle))
     if existing is not None:
         raise HTTPException(status_code=409, detail="Handle already exists")
-    user = User(handle=body.handle, display_name=body.display_name, role="contestant", gate_a_certified=False)
+    pw_hash = hash_password(body.password) if body.password else None
+    user = User(
+        handle=body.handle,
+        display_name=body.display_name,
+        password_hash=pw_hash,
+        role="contestant",
+        gate_a_certified=False,
+    )
     session.add(user)
     await session.flush()
     raw_key = f"astro_{secrets.token_urlsafe(20)}"
@@ -128,10 +137,98 @@ async def register_user(body: RegisterRequest, session: AsyncSession = Depends(g
             key_hash=hash_api_key(raw_key),
             key_prefix=raw_key[:16],
             agent_type=body.agent_type,
+            is_active=True,
         )
     )
     await session.commit()
     return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+
+
+@router.post("/auth/login")
+async def login_user(body: LoginRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    user = await session.scalar(select(User).where(User.handle == body.handle))
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid handle or password")
+    raw_key = f"astro_{secrets.token_urlsafe(20)}"
+    session.add(
+        ApiKey(
+            user_id=user.id,
+            key_hash=hash_api_key(raw_key),
+            key_prefix=raw_key[:16],
+            agent_type=body.agent_type,
+            is_active=True,
+        )
+    )
+    await session.commit()
+    return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+
+
+@router.get("/auth/keys")
+async def list_api_keys(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, Any]]:
+    rows = (
+        await session.execute(select(ApiKey).where(ApiKey.user_id == user.id).order_by(desc(ApiKey.created_at)))
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "key_prefix": r.key_prefix,
+            "agent_type": r.agent_type,
+            "is_active": r.is_active,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.post("/auth/keys")
+async def create_api_key(
+    body: ApiKeyCreateRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    raw_key = f"astro_{secrets.token_urlsafe(20)}"
+    key_row = ApiKey(
+        user_id=user.id,
+        key_hash=hash_api_key(raw_key),
+        key_prefix=raw_key[:16],
+        agent_type=body.agent_type,
+        is_active=True,
+    )
+    session.add(key_row)
+    await session.commit()
+    await session.refresh(key_row)
+    return {
+        "id": key_row.id,
+        "key_prefix": key_row.key_prefix,
+        "agent_type": key_row.agent_type,
+        "is_active": key_row.is_active,
+        "created_at": key_row.created_at.isoformat(),
+        "api_key": raw_key,
+    }
+
+
+@router.delete("/auth/keys/{key_id}")
+async def revoke_api_key(
+    key_id: int,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    key_row = await session.get(ApiKey, key_id)
+    if key_row is None or key_row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="API key not found")
+    active_rows = (
+        await session.execute(
+            select(ApiKey).where(ApiKey.user_id == user.id, ApiKey.is_active == True)  # noqa: E712
+        )
+    ).scalars().all()
+    if key_row.is_active and len(active_rows) <= 1:
+        raise HTTPException(status_code=400, detail="Cannot revoke the last active API key")
+    key_row.is_active = False
+    await session.commit()
+    return {"id": key_row.id, "is_active": False}
 
 
 @router.post("/auth/demo-switch")

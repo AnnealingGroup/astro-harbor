@@ -61,9 +61,11 @@ async def get_current_user(
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Missing Bearer API key")
     raw_key = authorization.split(" ", 1)[1].strip()
-    key_row = await session.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key)))
+    key_row = await session.scalar(
+        select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key), ApiKey.is_active == True)  # noqa: E712
+    )
     if key_row is None:
-        raise HTTPException(status_code=401, detail="Invalid API key")
+        raise HTTPException(status_code=401, detail="Invalid or revoked API key")
     user = await session.get(User, key_row.user_id)
     if user is None:
         raise HTTPException(status_code=401, detail="User not found")
@@ -77,7 +79,9 @@ async def get_optional_user(
     if not authorization or not authorization.lower().startswith("bearer "):
         return None
     raw_key = authorization.split(" ", 1)[1].strip()
-    key_row = await session.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key)))
+    key_row = await session.scalar(
+        select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key), ApiKey.is_active == True)  # noqa: E712
+    )
     if key_row is None:
         return None
     return await session.get(User, key_row.user_id)

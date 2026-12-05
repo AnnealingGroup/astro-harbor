@@ -35,6 +35,15 @@ export interface GateABoardEntry {
   created_at: string;
 }
 
+export interface ApiKeyMeta {
+  id: number;
+  key_prefix: string;
+  agent_type: string;
+  is_active: boolean;
+  created_at: string;
+  api_key?: string;
+}
+
 export interface LeaderboardPayload {
   gate_a_board: GateABoardEntry[];
   main_board: PublicUser[];
@@ -137,6 +146,32 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role }),
     }),
+  register: (payload: { handle: string; display_name: string; password: string; agent_type?: string }) =>
+    reqJson<{ user: PublicUser; api_key: string }>("/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_type: "web", ...payload }),
+    }),
+  login: (payload: { handle: string; password: string; agent_type?: string }) =>
+    reqJson<{ user: PublicUser; api_key: string }>("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agent_type: "web", ...payload }),
+    }),
+  getMe: (apiKey: string) => reqJson<PublicUser>("/auth/me", undefined, apiKey),
+  listKeys: (apiKey: string) => reqJson<ApiKeyMeta[]>("/auth/keys", undefined, apiKey),
+  createKey: (agentType: string, apiKey: string) =>
+    reqJson<ApiKeyMeta>(
+      "/auth/keys",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agent_type: agentType }),
+      },
+      apiKey
+    ),
+  revokeKey: (keyId: number, apiKey: string) =>
+    reqJson<{ id: number; is_active: boolean }>(`/auth/keys/${keyId}`, { method: "DELETE" }, apiKey),
   getSkillMd: async () => {
     const res = await fetch(`${API_BASE}/skill.md`);
     return res.text();

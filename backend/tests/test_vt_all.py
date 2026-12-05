@@ -371,3 +371,67 @@ def test_cli_local_verify_command(tmp_path: Path) -> None:
         check=True,
     )
     assert "Local L0+AST pre-flight OK" in res.stdout
+
+
+@pytest.mark.asyncio
+async def test_unified_auth_register_login_and_key_lifecycle(tmp_path: Path) -> None:
+    """Verify password register, login, API key creation/revocation, and zero secret leaks."""
+    test_db = tmp_path / "test_auth.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "handle": "kepler_pilot",
+                    "display_name": "开普勒观测员",
+                    "password": "secret_password_123",
+                    "agent_type": "cli",
+                },
+            )
+            assert reg.status_code == 200
+            reg_data = reg.json()
+            assert reg_data["api_key"].startswith("astro_")
+            assert "password_hash" not in reg.text
+
+            bad_login = await client.post(
+                "/api/v1/auth/login",
+                json={"handle": "kepler_pilot", "password": "wrong"},
+            )
+            assert bad_login.status_code == 401
+
+            good_login = await client.post(
+                "/api/v1/auth/login",
+                json={"handle": "kepler_pilot", "password": "secret_password_123", "agent_type": "web"},
+            )
+            assert good_login.status_code == 200
+            k_web = good_login.json()["api_key"]
+            assert "password_hash" not in good_login.text
+
+            me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {k_web}"})
+            assert me.status_code == 200
+            assert me.json()["handle"] == "kepler_pilot"
+
+            keys = (await client.get("/api/v1/auth/keys", headers={"Authorization": f"Bearer {k_web}"})).json()
+            assert len(keys) == 2
+            assert all("key_hash" not in k for k in keys)
+
+            new_k = await client.post(
+                "/api/v1/auth/keys",
+                json={"agent_type": "openclaw"},
+                headers={"Authorization": f"Bearer {k_web}"},
+            )
+            assert new_k.status_code == 200
+            new_k_id = new_k.json()["id"]
+            new_k_raw = new_k.json()["api_key"]
+
+            rev = await client.delete(
+                f"/api/v1/auth/keys/{new_k_id}",
+                headers={"Authorization": f"Bearer {k_web}"},
+            )
+            assert rev.status_code == 200
+
+            revoked_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_k_raw}"})
+            assert revoked_me.status_code == 401

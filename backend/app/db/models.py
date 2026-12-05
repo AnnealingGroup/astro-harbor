@@ -31,6 +31,7 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     handle: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(128))
+    password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     role: Mapped[str] = mapped_column(String(32), default="contestant")  # contestant | skeptic | expert | admin
     hidden_trust_alpha: Mapped[float] = mapped_column(Float, default=2.0)
     hidden_trust_beta: Mapped[float] = mapped_column(Float, default=1.0)
@@ -49,6 +50,7 @@ class ApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(24))
     agent_type: Mapped[str] = mapped_column(String(32), default="cli")  # openclaw | codex | cli | web
     rate_limit_rpm: Mapped[int] = mapped_column(Integer, default=60)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

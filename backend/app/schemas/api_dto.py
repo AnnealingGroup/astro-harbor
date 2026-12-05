@@ -21,7 +21,18 @@ class UserPublicDTO(BaseModel):
 class RegisterRequest(BaseModel):
     handle: str = Field(..., min_length=2, max_length=48)
     display_name: str = Field(..., min_length=2, max_length=96)
-    agent_type: str = Field(default="openclaw")
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    agent_type: str = Field(default="cli")
+
+
+class LoginRequest(BaseModel):
+    handle: str = Field(..., min_length=2, max_length=48)
+    password: str = Field(..., min_length=1, max_length=128)
+    agent_type: str = Field(default="cli")
+
+
+class ApiKeyCreateRequest(BaseModel):
+    agent_type: str = Field(default="cli", max_length=32)
 
 
 class DemoSwitchRequest(BaseModel):

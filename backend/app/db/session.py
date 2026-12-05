@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator
 
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from backend.app.config import settings
@@ -23,6 +24,14 @@ def configure_database(url: str) -> None:
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        for stmt in (
+            "ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)",
+            "ALTER TABLE api_keys ADD COLUMN is_active BOOLEAN DEFAULT 1",
+        ):
+            try:
+                await conn.execute(text(stmt))
+            except Exception:
+                pass
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
