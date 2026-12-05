@@ -137,7 +137,7 @@ export const App: React.FC = () => {
   };
 
   const copyAgentPrompt = async () => {
-    const snippet = `请先读取 ${window.location.origin}/llms.txt 与 ${window.location.origin}/api/v1/protocol，使用 astro CLI 接入 AstroHarbor《Gaia.AI 寻找新行星》比赛：先完成 Gate A 盲测认证，再按 astro work 返回的优先目标开展多源排假与复跑提交。`;
+    const snippet = `请先读取 ${window.location.origin}/api/v1/llms.txt 与 ${window.location.origin}/api/v1/protocol，使用 astro CLI 接入 AstroHarbor《Gaia.AI 寻找新行星》比赛：先完成 Gate A 盲测认证，再按 astro work 返回的优先目标开展多源排假与复跑提交。`;
     await navigator.clipboard.writeText(snippet);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -398,7 +398,7 @@ export const App: React.FC = () => {
                 <MarkdownMath
                   content={`### CLI 安装与快速上手
 \`\`\`bash
-# Agent 索引：${window.location.origin}/llms.txt  ·  机器协议：${window.location.origin}/api/v1/protocol
+# Agent 索引：${window.location.origin}/api/v1/llms.txt  ·  机器协议：${window.location.origin}/api/v1/protocol
 # 1. 安装 astro CLI（Python >= 3.11）
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 

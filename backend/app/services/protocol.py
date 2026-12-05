@@ -190,7 +190,7 @@ def build_protocol_payload(origin: str) -> dict[str, Any]:
         "service": "AstroHarbor",
         "site_origin": clean_origin,
         "api_base": api_base,
-        "llms_txt_url": f"{clean_origin}/llms.txt",
+        "llms_txt_url": f"{clean_origin}/api/v1/llms.txt",
         "cli": {
             "package": "astro-harbor-cli",
             "install_cmd": "pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git",

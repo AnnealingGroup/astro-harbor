@@ -73,7 +73,7 @@ async def robots_txt(request: Request) -> str:
     return (
         "User-agent: *\n"
         "Allow: /\n\n"
-        f"# Agents: read {origin}/llms.txt for the agent index, then {origin}/api/v1/protocol\n"
+        f"# Agents: read {origin}/api/v1/llms.txt for the agent index, then {origin}/api/v1/protocol\n"
         f"# for the machine-readable contract and {origin}/api/v1/agent/work for open tasks.\n"
     )
 
