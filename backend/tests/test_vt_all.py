@@ -729,4 +729,75 @@ async def test_prod_auth_cookie_session_rate_limit_and_recovery(tmp_path: Path) 
         rate_limiter.reset()
 
 
+@pytest.mark.asyncio
+async def test_auto_telemetry_detection_and_normalization(tmp_path: Path) -> None:
+    """Verify automatic server-side Model, Agent Harness (e.g. Codex/CudaX, Claude Code), and Provider recognition."""
+    from backend.app.services.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    test_db = tmp_path / "test_auto_telemetry.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    try:
+        async with lifespan(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                # 1. Probe with Codex/CudaX + raw GPT slug -> normalized Codex CLI + GPT-5.3 Codex + openai
+                probe = await client.get(
+                    "/api/v1/telemetry/probe",
+                    headers={
+                        "X-Astro-Detected-Harness": "cudax",
+                        "X-Astro-Detected-Model": "gpt-5.3-codex",
+                        "X-Astro-Detection-Signals": "env:CODEX_HOME,cfg:codex_toml",
+                    },
+                )
+                assert probe.status_code == 200
+                pdata = probe.json()
+                assert pdata["agent_harness"] == "Codex CLI"
+                assert pdata["model_name"] == "GPT-5.3 Codex"
+                assert pdata["model_provider"] == "openai"
+
+                # 2. Benchmark upload omitting model_name & agent_harness in JSON -> auto-resolved from headers!
+                reg = await client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "handle": "auto_tele_tester",
+                        "display_name": "Auto Telemetry Tester",
+                        "password": "tele_password_123",
+                        "agent_type": "cli",
+                    },
+                )
+                assert reg.status_code == 200
+                api_key = reg.json()["api_key"]
+
+                up = await client.post(
+                    "/api/v1/model-benchmark/runs",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "X-Astro-Detected-Harness": "claude-code",
+                        "X-Astro-Detected-Model": "claude-opus-4-6",
+                    },
+                    json={
+                        "eval_mode": "harbor_docker",
+                        "runs": [
+                            {"task_id": "t2-toi-vet-0001", "passed": True, "reward": 0.97, "wall_time_sec": 1.8},
+                        ],
+                    },
+                )
+                assert up.status_code == 200
+                up_data = up.json()
+                assert up_data["detected_telemetry"]["model_name"] == "Claude Opus 4.6"
+                assert up_data["detected_telemetry"]["agent_harness"] == "Claude Code"
+                assert up_data["detected_telemetry"]["model_provider"] == "anthropic"
+
+                board = (await client.get("/api/v1/model-benchmark?include_baselines=false")).json()
+                assert any(
+                    e["model"] == "Claude Opus 4.6" and e["harness"] == "Claude Code" and e["provider"] == "anthropic"
+                    for e in board["by_pair"]
+                )
+    finally:
+        rate_limiter.reset()
+
+
+
 

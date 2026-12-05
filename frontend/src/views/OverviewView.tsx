@@ -58,7 +58,7 @@ export const OverviewView: React.FC<{
   const heroSys = HERO_PRESETS[heroPresetIdx];
   const segments = [
     { label: "一键初筛排除 (~10%)", val: funnel?.auto_screened_10pct ?? 538, color: "#94a3b8" },
-    { label: "长尾复杂悬案池", val: funnel?.longtail_complex_pool ?? 3840, color: dark ? "#38BDF8" : "#0072B2" },
+    { label: "待深度甄别候选池", val: funnel?.longtail_complex_pool ?? 3840, color: dark ? "#38BDF8" : "#0072B2" },
     { label: "Gaia DR4 新增线索", val: funnel?.gaia_dr4_new_clues ?? 146, color: dark ? "#34D399" : "#009E73" },
     { label: "LAMOST DR11 覆盖 (282 颗 ExoFOP 记录=0)", val: funnel?.lamost_dr11_covered ?? 821, color: dark ? "#F472B6" : "#CC79A7" },
     { label: "兴隆下周实拍窗口 (36 星 / 44 窗口)", val: funnel?.xinglong_weekly_windows ?? 44, color: dark ? "#F59E0B" : "#D55E00" },
@@ -81,11 +81,11 @@ export const OverviewView: React.FC<{
             </div>
 
             <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]" style={{ color: "var(--ink-primary)" }}>
-              清查 NASA TESS {total.toLocaleString()} 颗未确认系外行星悬案
+              TESS {total.toLocaleString()} 颗疑似系外行星中，哪些是真正的新世界？
             </h1>
 
             <p className="text-sm leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
-              融合 12 月 2 日发布的 Gaia DR4 天测轨道、LAMOST DR11 历史光谱档案及国家天文台兴隆站实拍窗口。所有科学结论均在断网容器中复跑裁决，不靠主观投票。
+              融合 Gaia DR4 天测轨道、LAMOST DR11 巡天光谱与国家天文台兴隆站观测窗口，识破食双星与亮邻星伪装，用断网沙箱复跑筛出最值得实拍确认的新行星。
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -189,7 +189,7 @@ export const OverviewView: React.FC<{
         <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-sm font-semibold" style={{ color: "var(--ink-primary)" }}>
-              全天区长尾 TOI 悬案巡天投影图（Week 1 · {targets.length} 颗实测坐标）
+              全天区待甄别行星候选星图（Week 1 · {targets.length} 颗实测坐标）
             </h2>
             <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
               悬停光点查看赤经/赤纬与光谱覆盖状态，点击任意目标直达三联多源证据工作台

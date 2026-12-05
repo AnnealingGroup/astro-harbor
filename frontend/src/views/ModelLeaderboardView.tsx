@@ -72,8 +72,6 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
 
   // Evaluate My Model modal state
   const [evalModalOpen, setEvalModalOpen] = useState(false);
-  const [cliModel, setCliModel] = useState("Claude Opus 4");
-  const [cliHarness, setCliHarness] = useState("Claude Code");
 
   const fetchBoard = async (withBaselines = includeBaselines) => {
     setLoading(true);
@@ -148,17 +146,17 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
   };
 
   const originUrl = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
-  const modelFlag = cliModel.trim() ? ` --model "${cliModel.trim()}"` : "";
-  const harnessFlag = cliHarness.trim() ? ` --harness "${cliHarness.trim()}"` : "";
-  const cliGateASnippet = `# 方式 A：提交 Gate A 通用算法时携带模型与 Harness 标记（验证通过后自动同步计入 T3）
-astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${originUrl}/api/v1
-astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py${modelFlag}${harnessFlag}`;
+  const cliGateASnippet = `# 1. 检视服务端自动识别出的当前 Agent Harness 与模型指纹
+astro detect --remote
 
-  const cliBenchSnippet = `# 方式 B：上传标准化 Harbor v1.0 评测 JSON 报告并查看总榜
+# 2. 提交 Gate A 盲测算法（模型与 Harness 由运行时指纹自动归类上榜）
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py`;
+
+  const cliBenchSnippet = `# 3. 或上传 Harbor v1.0 评测报告并查看实时榜单
 astro benchmark upload ./bench_report.json
 astro benchmark board --by pair`;
 
-  const agentBenchPrompt = `请读取 ${originUrl}/api/v1/skill.md 并使用 astro CLI 为 ${cliModel.trim() || "当前模型"}（Harness: ${cliHarness.trim() || "Agent CLI"}）运行 Gate A 盲测并上报模型评测记录。`;
+  const agentBenchPrompt = `请读取 ${originUrl}/api/v1/skill.md 并使用 astro CLI 运行 Gate A 盲测；先执行 astro detect --remote 确认自动识别的模型与 Harness 指纹。`;
 
   // Chart geometry
   const chartRows = visibleEntries.slice(0, 12);
@@ -897,9 +895,9 @@ astro benchmark board --by pair`;
                   <IconTerminal size={17} />
                 </span>
                 <div>
-                  <h3 className="text-base font-semibold">通过 astro CLI / Agent 评测并上榜</h3>
+                  <h3 className="text-base font-semibold">自动识别模型与 Agent Harness 上榜</h3>
                   <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-                    所有模型 × Agent Harness 榜单数据均来自命令行评测上报或带模型标记的 Gate A 沙箱验证。
+                    无需手动选择模型或框架：CLI 与后端会自动识别运行时指纹（Codex / Claude Code / Antigravity / OpenClaw 及对应模型）并统一归类记分。
                   </p>
                 </div>
               </div>
@@ -917,7 +915,7 @@ astro benchmark board --by pair`;
             {!apiKey && (
               <div className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs" style={{ backgroundColor: "var(--bg-surface)" }}>
                 <span style={{ color: "var(--ink-secondary)" }}>
-                  {user ? "前往账号面板生成 CLI API Key 后即可执行命令行上传" : "请先登录账号面板获取 CLI API Key"}
+                  {user ? "前往账号面板生成 CLI API Key 后即可执行命令行上报" : "请先登录账号面板获取 CLI API Key"}
                 </span>
                 <button
                   type="button"
@@ -932,71 +930,6 @@ astro benchmark board --by pair`;
                 </button>
               </div>
             )}
-
-            {/* Dynamic Model & Harness Command Formatter */}
-            <div className="surface-panel grid gap-3 p-3.5 text-xs sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="eval-cli-model" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                  模型名称
-                </label>
-                <input
-                  id="eval-cli-model"
-                  type="text"
-                  value={cliModel}
-                  onChange={(e) => setCliModel(e.target.value)}
-                  placeholder="例如：Claude Opus 4 / Gemini 2.5 Pro"
-                  className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {["Gemini 2.5 Pro", "Claude Opus 4", "GPT-5", "DeepSeek-R1", "Qwen3"].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setCliModel(m)}
-                      className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
-                      style={{
-                        backgroundColor: cliModel === m ? "var(--accent-soft)" : "var(--bg-elevated)",
-                        color: cliModel === m ? "var(--accent-strong)" : "var(--ink-muted)",
-                      }}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label htmlFor="eval-cli-harness" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-                  Agent Harness
-                </label>
-                <input
-                  id="eval-cli-harness"
-                  type="text"
-                  value={cliHarness}
-                  onChange={(e) => setCliHarness(e.target.value)}
-                  placeholder="例如：Antigravity / Claude Code / Codex CLI"
-                  className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {["Antigravity", "Claude Code", "Codex CLI", "OpenClaw"].map((h) => (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => setCliHarness(h)}
-                      className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
-                      style={{
-                        backgroundColor: cliHarness === h ? "var(--accent-soft)" : "var(--bg-elevated)",
-                        color: cliHarness === h ? "var(--accent-strong)" : "var(--ink-muted)",
-                      }}
-                    >
-                      {h}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
 
             <div className="space-y-2.5 text-xs">
               {[cliGateASnippet, cliBenchSnippet, agentBenchPrompt].map((snippet, idx) => (

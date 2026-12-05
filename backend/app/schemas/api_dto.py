@@ -107,8 +107,8 @@ class ModelEvalRunItemDTO(BaseModel):
 
 class ModelEvalBatchUploadRequest(BaseModel):
     suite_id: str = Field(default="astro-harbor-toi-rlvr-v1", max_length=64)
-    model_name: str = Field(..., min_length=1, max_length=96)
-    agent_harness: str = Field(..., min_length=1, max_length=96)
+    model_name: str | None = Field(default=None, max_length=96)
+    agent_harness: str | None = Field(default=None, max_length=96)
     model_provider: str | None = Field(default=None, max_length=32)
     eval_mode: str = Field(default="harbor_docker", max_length=32)
     runs: list[ModelEvalRunItemDTO] = Field(..., min_length=1, max_length=50)

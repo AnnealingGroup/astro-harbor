@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { PublicUser, ToiDossier } from "../../api/client";
-import { IconTerminal, IconX } from "../icons/Icons";
+import { IconShieldCheck, IconTerminal, IconX } from "../icons/Icons";
 import { CodeCopyButton } from "./CodeCopyButton";
 
 interface SubmissionModalProps {
@@ -23,8 +23,6 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   onOpenAccount,
 }) => {
   const [track, setTrack] = useState<"gate_a" | "gate_b">(initialTrack);
-  const [modelName, setModelName] = useState("");
-  const [agentHarness, setAgentHarness] = useState("");
 
   useEffect(() => {
     if (open) {
@@ -37,26 +35,24 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   const origin = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
   const toiId = dossier?.target.toi_id || "TOI-3793.01";
 
-  const installAndLoginCmd = `# 1. 安装 astro CLI（Python >= 3.11）与账号登录
+  const installAndLoginCmd = `# 1. 安装 astro CLI（Python >= 3.11）并登录账号
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${origin}/api/v1`;
 
   const claimAndVerifyCmd =
     track === "gate_b"
-      ? `# 2. 认领当前目标并在本地执行 L0 / AST 静态预检
+      ? `# 2. 认领当前候选目标并在本地做 L0 / AST 静态预检
 astro batch claim 1 --track gate_b --toi ${toiId} --out ./work
 astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`
-      : `# 2. 认领 Gate A 盲测批次并在本地执行 L0 / AST 静态预检
+      : `# 2. 认领 Gate A 盲测批次并在本地做 L0 / AST 静态预检
 astro batch list
 astro batch claim 1 --track gate_a --out ./work
 astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`;
 
-  const modelFlag = modelName.trim() ? ` --model "${modelName.trim()}"` : "";
-  const harnessFlag = agentHarness.trim() ? ` --harness "${agentHarness.trim()}"` : "";
-  const submitCmd = `# 3. 提交产物并实时流式跟踪断网沙箱评分
-astro submit --track ${track} --verdict ./work/verdict.json --script ./work/reproduce.py${modelFlag}${harnessFlag}`;
+  const submitCmd = `# 3. 提交产物（调用的 Model 与 Agent Harness 由服务端自动识别，无需手动填写）
+astro submit --track ${track} --verdict ./work/verdict.json --script ./work/reproduce.py`;
 
-  const agentPrompt = `请读取 ${origin}/api/v1/skill.md 并使用我的 astro CLI 凭证完成 AstroHarbor ${track === "gate_b" ? `单星 ${toiId} 排假分析与提交流程` : "Gate A 通用算法盲测打榜与模型评测记录上报"}。`;
+  const agentPrompt = `请读取 ${origin}/api/v1/skill.md 并使用 astro CLI 完成 AstroHarbor ${track === "gate_b" ? `单星 ${toiId} 多源甄别与提交` : "Gate A 通用算法盲测打榜"}。`;
 
   return (
     <div
@@ -129,69 +125,12 @@ astro submit --track ${track} --verdict ./work/verdict.json --script ./work/repr
           )}
         </div>
 
-        {/* Optional Model & Harness command builder */}
-        <div className="surface-panel grid gap-3 p-3.5 text-xs md:grid-cols-2">
-          <div className="space-y-1.5">
-            <label htmlFor="cli-model-name" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-              模型标记（可选，动态拼入 CLI 命令）
-            </label>
-            <input
-              id="cli-model-name"
-              type="text"
-              value={modelName}
-              onChange={(e) => setModelName(e.target.value)}
-              placeholder="例如：Claude Opus 4 / Gemini 2.5 Pro"
-              className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {["Gemini 2.5 Pro", "Claude Opus 4", "GPT-5", "DeepSeek-R1", "Qwen3"].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setModelName((prev) => (prev === m ? "" : m))}
-                  className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
-                  style={{
-                    backgroundColor: modelName === m ? "var(--accent-soft)" : "var(--bg-elevated)",
-                    color: modelName === m ? "var(--accent-strong)" : "var(--ink-muted)",
-                  }}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="cli-agent-harness" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
-              Agent Harness（可选）
-            </label>
-            <input
-              id="cli-agent-harness"
-              type="text"
-              value={agentHarness}
-              onChange={(e) => setAgentHarness(e.target.value)}
-              placeholder="例如：Antigravity / Claude Code / Codex CLI"
-              className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
-              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {["Antigravity", "Claude Code", "Codex CLI", "OpenClaw"].map((h) => (
-                <button
-                  key={h}
-                  type="button"
-                  onClick={() => setAgentHarness((prev) => (prev === h ? "" : h))}
-                  className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
-                  style={{
-                    backgroundColor: agentHarness === h ? "var(--accent-soft)" : "var(--bg-elevated)",
-                    color: agentHarness === h ? "var(--accent-strong)" : "var(--ink-muted)",
-                  }}
-                >
-                  {h}
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* Auto-telemetry notice */}
+        <div className="surface-panel flex items-center gap-2.5 px-3.5 py-2.5 text-xs" style={{ color: "var(--ink-secondary)" }}>
+          <IconShieldCheck size={15} style={{ color: "var(--info)" }} />
+          <span>
+            模型（Model）与智能体框架（Agent Harness，如 Codex / Claude Code / Antigravity / OpenClaw）由 CLI 与服务端自动探测识别并归类上榜，无需手动填写。
+          </span>
         </div>
 
         {/* Copyable CLI Steps */}

@@ -271,7 +271,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
     # 2. Task & Weekly Batch
     task = Task(
         slug="gaia-toi-vetting-v1",
-        title="《Gaia.AI 寻找新行星》— TESS 5,322 悬案多源排假与复核",
+        title="《Gaia.AI 寻找新行星》— TESS 5,322 颗疑似系外行星多源甄别与实拍验证",
         harbor_toml_json={"id": "gaia-toi-vetting-v1", "mode": "artifact", "l1_pass_threshold": 0.75},
         data_version_sha256="1.0.0-demo",
         is_active=True,
@@ -283,7 +283,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
     batch = WeeklyBatch(
         task_id=task.id,
         batch_code="week_01",
-        title="第 1 周长尾悬案包（含 TOI-3793.01 示范标杆与 19 颗待查 TOI）",
+        title="第 1 周候选目标包（含 TOI-3793.01 示范标杆与 19 颗待甄别目标）",
         release_at=now - timedelta(days=1),
         challenge_close_at=now + timedelta(days=2),
         target_count=20,

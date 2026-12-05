@@ -65,6 +65,7 @@ from backend.app.services.model_benchmark import (
 )
 from backend.app.services.rate_limit import client_ip, enforce_rate_limit
 from backend.app.services.seed import hash_api_key, hash_password, verify_password
+from backend.app.services.telemetry_detector import resolve_telemetry
 from backend.app.services.storage import LocalArtifactStore
 from verifier_engine.grader import evaluate_submission
 from verifier_engine.observatory import XinglongDigitalTwinAdapter
@@ -137,10 +138,17 @@ astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
 - `CERT_FALSE_REJECTION`: `params={{}}`（为被误判为 `FP_EB` / `FP_NEB` 的干净低摆动候选平反）
 
 ## 6. 模型 × Agent Harness 能力评测榜
+- 查看自动识别到的模型与 Harness 指纹：`GET /telemetry/probe`（或终端执行 `astro detect --remote`）
 - 查看评测总榜：`GET /model-benchmark?include_baselines=true`
 - 查看单次运行凭证：`GET /model-benchmark/runs/{{run_id}}`
-- 回传 Harbor v1.0 评测记录：`POST /model-benchmark/runs`（或通过 `astro submit --model ... --harness ...` / `astro benchmark upload`）
+- 回传 Harbor v1.0 评测记录：`POST /model-benchmark/runs`（提交时由 CLI 与服务端自动识别模型与 Harness，无需手动传参）
 """
+
+
+@router.get("/telemetry/probe")
+async def probe_telemetry(request: Request) -> dict[str, Any]:
+    """Return the canonical Model, Agent Harness, and Provider auto-detected from this request."""
+    return resolve_telemetry(request=request)
 
 
 async def _create_web_session(session: AsyncSession, user_id: int, response: Response) -> str:
@@ -835,6 +843,12 @@ async def _run_verification_job(submission_id: int) -> None:
         if track == SubmissionTrack.GATE_A and (sub.model_name or sub.agent_harness):
             resolved_model = sub.model_name or "Unspecified Model"
             resolved_harness = sub.agent_harness or "Unspecified Harness"
+            detail_payload = report.model_dump()
+            detail_payload["detected_telemetry"] = {
+                "model_name": resolved_model,
+                "agent_harness": resolved_harness,
+                "model_provider": sub.model_provider or infer_provider(resolved_model),
+            }
             session.add(
                 ModelEvalRun(
                     user_id=sub.user_id,
@@ -854,7 +868,7 @@ async def _run_verification_job(submission_id: int) -> None:
                     is_reference_baseline=False,
                     eval_mode="gate_a_sandbox",
                     verifier_flags_json=report.flags,
-                    reward_detail_json=report.model_dump(),
+                    reward_detail_json=detail_payload,
                     script_snippet=script_path.read_text(encoding="utf-8", errors="replace")[:4000] if script_path.exists() else None,
                 )
             )
@@ -904,10 +918,17 @@ async def create_submission(
     script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_reproduce.py"
     saved_script = _store.save_bytes(script_rel, script_bytes)
 
-    identity_block = verdict_obj.get("identity") if isinstance(verdict_obj, dict) else {}
-    resolved_model = (model_name or (identity_block.get("model_name") if isinstance(identity_block, dict) else None) or "").strip() or None
-    resolved_harness = (agent_harness or (identity_block.get("agent_harness") if isinstance(identity_block, dict) else None) or "").strip() or None
-    resolved_provider = infer_provider(resolved_model, model_provider) if resolved_model else (model_provider or None)
+    telemetry = resolve_telemetry(
+        request=request,
+        explicit_model=model_name,
+        explicit_harness=agent_harness,
+        explicit_provider=model_provider,
+        verdict_obj=verdict_obj if isinstance(verdict_obj, dict) else None,
+        script_text=script_bytes.decode("utf-8", errors="replace"),
+    )
+    resolved_model = telemetry["model_name"]
+    resolved_harness = telemetry["agent_harness"]
+    resolved_provider = telemetry["model_provider"]
 
     sub = Submission(
         task_id=task.id,
@@ -1434,21 +1455,39 @@ async def get_model_eval_run_detail(
 @router.post("/model-benchmark/runs")
 async def upload_model_eval_runs(
     body: ModelEvalBatchUploadRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    provider = infer_provider(body.model_name, body.model_provider)
+    telemetry = resolve_telemetry(
+        request=request,
+        explicit_model=body.model_name,
+        explicit_harness=body.agent_harness,
+        explicit_provider=body.model_provider,
+    )
+    resolved_model = telemetry["model_name"] or "Unspecified Model"
+    resolved_harness = telemetry["agent_harness"] or "Astro CLI (Terminal)"
+    provider = telemetry["model_provider"] or infer_provider(resolved_model, body.model_provider)
+
     created: list[ModelEvalRun] = []
     for item in body.runs:
         score_100 = round(float(item.score_100 if item.score_100 is not None else item.reward * 100.0), 2)
         tier = item.tier or TASK_TIER_MAP.get(item.task_id, "T2")
+        detail = dict(item.reward_detail or {"reward": round(float(item.reward), 4), "passed": 1 if item.passed else 0})
+        detail["detected_telemetry"] = {
+            "model_name": resolved_model,
+            "agent_harness": resolved_harness,
+            "model_provider": provider,
+            "detection_source": telemetry["detection_source"],
+            "signals": telemetry["signals"],
+        }
         row = ModelEvalRun(
             user_id=user.id,
             suite_id=body.suite_id,
             task_id=item.task_id,
             tier=tier,
-            model_name=body.model_name.strip(),
-            agent_harness=body.agent_harness.strip(),
+            model_name=resolved_model,
+            agent_harness=resolved_harness,
             model_provider=provider,
             passed=bool(item.passed),
             reward=round(float(item.reward), 4),
@@ -1461,7 +1500,7 @@ async def upload_model_eval_runs(
             is_reference_baseline=False,
             eval_mode=body.eval_mode,
             verifier_flags_json=item.verifier_flags,
-            reward_detail_json=item.reward_detail or {"reward": round(float(item.reward), 4), "passed": 1 if item.passed else 0},
+            reward_detail_json=detail,
             script_snippet=item.script_snippet,
         )
         session.add(row)
@@ -1469,5 +1508,9 @@ async def upload_model_eval_runs(
     await session.commit()
     for r in created:
         await session.refresh(r)
-    return {"created_ids": [r.id for r in created], "count": len(created)}
+    return {
+        "created_ids": [r.id for r in created],
+        "count": len(created),
+        "detected_telemetry": telemetry,
+    }
 

@@ -94,7 +94,7 @@ export const WorkbenchView: React.FC<{
             本周工作包（{filteredTargets.length} 颗）
           </div>
           <PillSelect
-            ariaLabel="筛选悬案状态"
+            ariaLabel="筛选候选状态"
             value={filter}
             onChange={setFilter}
             options={[

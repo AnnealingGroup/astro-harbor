@@ -13,6 +13,7 @@ from rich.table import Table
 
 from verifier_engine.grader import analyze_ast_risk
 from verifier_engine.schemas import VerdictSubmission
+from cli.astro_harbor_cli.telemetry import build_telemetry_headers, detect_runtime_telemetry
 
 app = typer.Typer(name="astro", help="AstroHarbor Scientific Verification Competition CLI")
 batch_app = typer.Typer(help="Weekly batch management")
@@ -39,7 +40,9 @@ def _headers(cfg: dict[str, str]) -> dict[str, str]:
     tok = cfg.get("token", "")
     if not tok:
         raise typer.BadParameter("Not logged in. Run: astro login --token <API_KEY>")
-    return {"Authorization": f"Bearer {tok}"}
+    hdrs = {"Authorization": f"Bearer {tok}"}
+    hdrs.update(build_telemetry_headers())
+    return hdrs
 
 
 @app.command()
@@ -110,12 +113,13 @@ def submit(
     batch_id: int = typer.Option(1),
     verdict: Path = typer.Option(..., "--verdict"),
     script: Path = typer.Option(..., "--script"),
-    model: str | None = typer.Option(None, "--model", help="Optional model name for Model x Harness benchmark"),
-    harness: str | None = typer.Option(None, "--harness", help="Optional agent harness name"),
-    provider: str | None = typer.Option(None, "--provider", help="Optional model provider override"),
+    model: str | None = typer.Option(None, "--model", hidden=True, help="Optional override (auto-detected by default)"),
+    harness: str | None = typer.Option(None, "--harness", hidden=True, help="Optional override (auto-detected by default)"),
+    provider: str | None = typer.Option(None, "--provider", hidden=True, help="Optional override"),
 ) -> None:
     """Submit verdict.json and reproduce.py and stream verification progress."""
     cfg = _load_cfg()
+    tele = detect_runtime_telemetry()
     form_data: dict[str, str] = {"track": track, "batch_id": str(batch_id), "submission_type": "PRIMARY"}
     if model:
         form_data["model_name"] = model
@@ -123,6 +127,10 @@ def submit(
         form_data["agent_harness"] = harness
     if provider:
         form_data["model_provider"] = provider
+    console.print(
+        f"[dim]Auto-detected telemetry:[/dim] model={model or tele['detected_model'] or 'auto'} | "
+        f"harness={harness or tele['detected_harness']}"
+    )
     with verdict.open("rb") as vf, script.open("rb") as sf:
         r = httpx.post(
             f"{cfg['api_url']}/submissions",
@@ -164,6 +172,29 @@ def challenge(
     r = httpx.post(f"{cfg['api_url']}/challenges", json=body, headers=_headers(cfg), timeout=20)
     r.raise_for_status()
     console.print_json(data=r.json())
+
+
+@app.command("detect")
+def detect_cmd(
+    remote: bool = typer.Option(False, "--remote", help="Also verify server-side classification via /telemetry/probe"),
+) -> None:
+    """Inspect the auto-detected Model, Agent Harness, and Provider telemetry."""
+    info = detect_runtime_telemetry()
+    table = Table(title="AstroHarbor Auto Telemetry Detection")
+    table.add_column("Field")
+    table.add_column("Detected Value")
+    table.add_row("Agent Harness", str(info["detected_harness"] or "—"))
+    table.add_row("Model", str(info["detected_model"] or "— (no model config/env found)"))
+    table.add_row("Provider", str(info["detected_provider"] or "—"))
+    table.add_row("Confidence", str(info["confidence"]))
+    table.add_row("Signals", ", ".join(info["signals"]) or "none")
+    console.print(table)
+    if remote:
+        cfg = _load_cfg()
+        r = httpx.get(f"{cfg['api_url']}/telemetry/probe", headers=build_telemetry_headers(), timeout=15)
+        r.raise_for_status()
+        console.print("[cyan]Server canonical resolution:[/cyan]")
+        console.print_json(data=r.json())
 
 
 @bench_app.command("board")
