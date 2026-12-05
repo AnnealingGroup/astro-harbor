@@ -1,0 +1,45 @@
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Node & Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Databases & Local Runtime Artifacts
+*.db
+*.sqlite
+*.sqlite3
+*.log
+.astro_harbor/
+artifacts/
+uploads/
+logs/
+
+# Data Registry Caches & Blind Oracle Ground Truth (NEVER commit ground truth or large data slices)
+data_registry/*/cache/
+data_registry/*/public/
+data_registry/*/blind_oracle/
+*.parquet
+*.fits
+
+# Docker & OS
+docker_volumes/
+.DS_Store
+Thumbs.db
