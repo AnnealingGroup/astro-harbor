@@ -35,8 +35,8 @@ export const TessLightcurveChart: React.FC<{
   dark: boolean;
   height?: number;
 }> = ({ odd, even, dark, height = 210 }) => {
-  const ink = dark ? "#c8bfb2" : "#5c574f";
-  const gridLine = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+  const ink = dark ? "#cbd5e1" : "#475569";
+  const gridLine = dark ? "rgba(148,163,184,0.10)" : "rgba(0,0,0,0.06)";
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: "transparent",
@@ -52,9 +52,9 @@ export const TessLightcurveChart: React.FC<{
     },
     tooltip: {
       trigger: "item",
-      backgroundColor: dark ? "#22201c" : "#fffdf9",
+      backgroundColor: dark ? "#0f172a" : "#ffffff",
       borderWidth: 0,
-      textStyle: { color: dark ? "#f0ebe3" : "#1c1a17", fontSize: 11 },
+      textStyle: { color: dark ? "#f8fafc" : "#0f172a", fontSize: 11 },
       formatter: (p: any) => `${p.seriesName}<br/>相位: ${p.value[0].toFixed(3)} · 流量: ${p.value[1].toFixed(5)}`,
     },
     xAxis: {
@@ -77,14 +77,14 @@ export const TessLightcurveChart: React.FC<{
         name: "奇数次凌星",
         type: "scatter",
         symbolSize: 4.5,
-        itemStyle: { color: "#0072B2", opacity: 0.78 },
+        itemStyle: { color: dark ? "#38BDF8" : "#0072B2", opacity: 0.82 },
         data: odd,
       },
       {
         name: "偶数次凌星",
         type: "scatter",
         symbolSize: 4.5,
-        itemStyle: { color: "#D55E00", opacity: 0.78 },
+        itemStyle: { color: dark ? "#F59E0B" : "#D55E00", opacity: 0.82 },
         data: even,
       },
     ],
@@ -99,8 +99,8 @@ export const GaiaRvPhaseChart: React.FC<{
   dark: boolean;
   height?: number;
 }> = ({ gaiaPoints, lamostPoints = [], dark, height = 210 }) => {
-  const ink = dark ? "#c8bfb2" : "#5c574f";
-  const gridLine = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+  const ink = dark ? "#cbd5e1" : "#475569";
+  const gridLine = dark ? "rgba(148,163,184,0.10)" : "rgba(0,0,0,0.06)";
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: "transparent",
@@ -116,9 +116,9 @@ export const GaiaRvPhaseChart: React.FC<{
     },
     tooltip: {
       trigger: "item",
-      backgroundColor: dark ? "#22201c" : "#fffdf9",
+      backgroundColor: dark ? "#0f172a" : "#ffffff",
       borderWidth: 0,
-      textStyle: { color: dark ? "#f0ebe3" : "#1c1a17", fontSize: 11 },
+      textStyle: { color: dark ? "#f8fafc" : "#0f172a", fontSize: 11 },
       formatter: (p: any) => `${p.seriesName}<br/>相位: ${p.value[0].toFixed(3)} · RV: ${p.value[1].toFixed(2)} km/s`,
     },
     xAxis: {
@@ -145,7 +145,7 @@ export const GaiaRvPhaseChart: React.FC<{
         name: "Gaia DR4 RV",
         type: "scatter",
         symbolSize: 7.5,
-        itemStyle: { color: "#009E73" },
+        itemStyle: { color: dark ? "#34D399" : "#009E73" },
         data: gaiaPoints.map((p) => [p.phase, p.rv_kms]),
       },
       ...(lamostPoints.length > 0
@@ -155,7 +155,7 @@ export const GaiaRvPhaseChart: React.FC<{
               type: "scatter",
               symbol: "diamond",
               symbolSize: 7.5,
-              itemStyle: { color: "#CC79A7" },
+              itemStyle: { color: dark ? "#F472B6" : "#CC79A7" },
               data: lamostPoints.map((p) => [p.phase, p.rv_kms]),
             },
           ]
@@ -172,8 +172,8 @@ export const LamostSpectrumChart: React.FC<{
   dark: boolean;
   height?: number;
 }> = ({ points, obsid, dark, height = 210 }) => {
-  const ink = dark ? "#c8bfb2" : "#5c574f";
-  const gridLine = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+  const ink = dark ? "#cbd5e1" : "#475569";
+  const gridLine = dark ? "rgba(148,163,184,0.10)" : "rgba(0,0,0,0.06)";
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: "transparent",
@@ -187,9 +187,9 @@ export const LamostSpectrumChart: React.FC<{
     },
     tooltip: {
       trigger: "axis",
-      backgroundColor: dark ? "#22201c" : "#fffdf9",
+      backgroundColor: dark ? "#0f172a" : "#ffffff",
       borderWidth: 0,
-      textStyle: { color: dark ? "#f0ebe3" : "#1c1a17", fontSize: 11 },
+      textStyle: { color: dark ? "#f8fafc" : "#0f172a", fontSize: 11 },
     },
     xAxis: {
       type: "value",
@@ -200,7 +200,12 @@ export const LamostSpectrumChart: React.FC<{
       nameLocation: "middle",
       nameGap: 20,
       nameTextStyle: { color: ink, fontSize: 10 },
-      axisLabel: { color: ink, fontSize: 10, hideOverlap: true },
+      axisLabel: {
+        color: ink,
+        fontSize: 10,
+        hideOverlap: true,
+        formatter: (val: number) => (val <= 3850 ? "" : val.toLocaleString()),
+      },
       splitLine: { lineStyle: { color: gridLine } },
     },
     yAxis: {
@@ -230,8 +235,8 @@ export const XinglongAirmassChart: React.FC<{
   dark: boolean;
   height?: number;
 }> = ({ slots, dark, height = 220 }) => {
-  const ink = dark ? "#c8bfb2" : "#5c574f";
-  const gridLine = dark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)";
+  const ink = dark ? "#cbd5e1" : "#475569";
+  const gridLine = dark ? "rgba(148,163,184,0.10)" : "rgba(0,0,0,0.06)";
 
   const option: echarts.EChartsCoreOption = {
     backgroundColor: "transparent",
@@ -239,9 +244,9 @@ export const XinglongAirmassChart: React.FC<{
     grid: { top: 24, right: 16, bottom: 38, left: 48 },
     tooltip: {
       trigger: "item",
-      backgroundColor: dark ? "#22201c" : "#fffdf9",
+      backgroundColor: dark ? "#0f172a" : "#ffffff",
       borderWidth: 0,
-      textStyle: { color: dark ? "#f0ebe3" : "#1c1a17", fontSize: 11 },
+      textStyle: { color: dark ? "#f8fafc" : "#0f172a", fontSize: 11 },
       formatter: (p: any) => {
         const d = slots[p.dataIndex];
         return `${d.toi_id}<br/>最佳窗口: ${d.window_start_utc.slice(5, 16)} UTC<br/>最小 Airmass: ${d.min_airmass}`;

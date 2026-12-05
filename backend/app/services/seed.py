@@ -303,6 +303,48 @@ async def seed_initial_data(session: AsyncSession) -> None:
     session.add_all([sub_3793, sub_4108_flawed, sub_4101_pc])
     await session.flush()
 
+    sub_ga_1 = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_contestant.id,
+        track="gate_a",
+        submission_type="PRIMARY",
+        target_ids_json=["PUBLIC_20"],
+        verdict_json={"identity": {"task_id": "gaia-toi-vetting-v1", "submitter_type": "human_plus_agent"}},
+        script_uri=str(script_path),
+        stake_amount=0.0,
+        status="VERIFIED",
+        public_reward=0.9518,
+    )
+    sub_ga_2 = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_skeptic.id,
+        track="gate_a",
+        submission_type="PRIMARY",
+        target_ids_json=["PUBLIC_20"],
+        verdict_json={"identity": {"task_id": "gaia-toi-vetting-v1", "submitter_type": "human_plus_agent"}},
+        script_uri=str(script_path),
+        stake_amount=0.0,
+        status="VERIFIED",
+        public_reward=0.8840,
+    )
+    sub_ga_3 = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_alt.id,
+        track="gate_a",
+        submission_type="PRIMARY",
+        target_ids_json=["PUBLIC_20"],
+        verdict_json={"identity": {"task_id": "gaia-toi-vetting-v1", "submitter_type": "autonomous_agent"}},
+        script_uri=str(script_path),
+        stake_amount=0.0,
+        status="VERIFIED",
+        public_reward=0.8160,
+    )
+    session.add_all([sub_ga_1, sub_ga_2, sub_ga_3])
+    await session.flush()
+
     session.add_all(
         [
             VerificationRun(
@@ -331,6 +373,66 @@ async def seed_initial_data(session: AsyncSession) -> None:
                 l2_flags=[],
                 reward_json={"reward": 0.93, "passed": True, "tier": "L2_GATE_B_VERIFIED"},
                 duration_sec=1.92,
+            ),
+            VerificationRun(
+                submission_id=sub_ga_1.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.9518,
+                l2_flags=[],
+                reward_json={
+                    "reward": 0.9518,
+                    "passed": True,
+                    "tier": "L2_TRACESCORE_PASSED",
+                    "metrics": {
+                        "l1_class_f1": 1.0,
+                        "l1_fp_attribution_acc": 1.0,
+                        "l1_rv_amp_mae_kms": 0.96,
+                        "l1_trap_rejection_rate": 1.0,
+                        "l1_coverage_factor": 1.0,
+                    },
+                },
+                duration_sec=21.4,
+            ),
+            VerificationRun(
+                submission_id=sub_ga_2.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.8840,
+                l2_flags=[],
+                reward_json={
+                    "reward": 0.8840,
+                    "passed": True,
+                    "tier": "L2_TRACESCORE_PASSED",
+                    "metrics": {
+                        "l1_class_f1": 0.91,
+                        "l1_fp_attribution_acc": 0.89,
+                        "l1_rv_amp_mae_kms": 1.32,
+                        "l1_trap_rejection_rate": 0.90,
+                        "l1_coverage_factor": 1.0,
+                    },
+                },
+                duration_sec=18.7,
+            ),
+            VerificationRun(
+                submission_id=sub_ga_3.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.8160,
+                l2_flags=[],
+                reward_json={
+                    "reward": 0.8160,
+                    "passed": True,
+                    "tier": "L2_TRACESCORE_PASSED",
+                    "metrics": {
+                        "l1_class_f1": 0.84,
+                        "l1_fp_attribution_acc": 0.80,
+                        "l1_rv_amp_mae_kms": 1.85,
+                        "l1_trap_rejection_rate": 0.82,
+                        "l1_coverage_factor": 0.95,
+                    },
+                },
+                duration_sec=16.2,
             ),
             CreditLedger(
                 toi_id="TOI-3793.01",

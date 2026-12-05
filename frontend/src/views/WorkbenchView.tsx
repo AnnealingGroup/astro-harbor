@@ -1,28 +1,23 @@
 import React, { useEffect, useState } from "react";
-import { api, PublicUser, ToiDossier, ToiSummary } from "../api/client";
-import {
-  GaiaRvPhaseChart,
-  LamostSpectrumChart,
-  TessLightcurveChart,
-} from "../components/charts/AstroCharts";
-import { IconBolt, IconCheck, IconUpload, IconWaveform } from "../components/icons/Icons";
+import { api, PublicUser, StreamSubmissionEvent, ToiDossier, ToiSummary } from "../api/client";
+import { GaiaRvPhaseChart, LamostSpectrumChart, TessLightcurveChart } from "../components/charts/AstroCharts";
+import { IconBolt, IconTrophy, IconUpload, IconWaveform } from "../components/icons/Icons";
+import { OrbitalTransitCanvas } from "../components/space/OrbitalTransitCanvas";
 import { PillSelect, StatusPill, Tooltip } from "../components/ui/Controls";
 
 export const WorkbenchView: React.FC<{
   initialToiId?: string;
-  apiKey: string;
   user: PublicUser | null;
   dark: boolean;
-}> = ({ initialToiId, apiKey, user, dark }) => {
+  lastSubmitEvt: StreamSubmissionEvent | null;
+  onOpenSubmitModal: (track: "gate_a" | "gate_b", dossier: ToiDossier | null) => void;
+}> = ({ initialToiId, user, dark, lastSubmitEvt, onOpenSubmitModal }) => {
   const [targets, setTargets] = useState<ToiSummary[]>([]);
-  const [filter, setFilter] = useState("all");
-  const [selectedId, setSelectedId] = useState<string>(initialToiId ?? "TOI-3793.01");
+  const [filter, setFilter] = useState<string>("all");
+  const [selectedId, setSelectedId] = useState<string>(initialToiId || "");
   const [dossier, setDossier] = useState<ToiDossier | null>(null);
   const [selectedObsid, setSelectedObsid] = useState<string>("");
   const [spectrumPts, setSpectrumPts] = useState<[number, number][]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [streamLog, setStreamLog] = useState<any>(null);
-  const [submitErr, setSubmitErr] = useState<string>("");
 
   useEffect(() => {
     api.getTargets().then((rows) => {
@@ -53,6 +48,14 @@ export const WorkbenchView: React.FC<{
     };
   }, [selectedId]);
 
+  // Refresh dossier automatically after modal submission completes
+  useEffect(() => {
+    if (!lastSubmitEvt || !selectedId) return;
+    if (lastSubmitEvt.status !== "QUEUED" && lastSubmitEvt.status !== "RUNNING") {
+      api.getDossier(selectedId).then(setDossier).catch(() => {});
+    }
+  }, [lastSubmitEvt, selectedId]);
+
   useEffect(() => {
     if (
       !selectedId ||
@@ -79,139 +82,8 @@ export const WorkbenchView: React.FC<{
     return true;
   });
 
-  const handleRunLiveReproDemo = async () => {
-    if (!dossier || !apiKey) return;
-    setSubmitting(true);
-    setSubmitErr("");
-    setStreamLog({ status: "QUEUED", public_reward: 0 });
-    try {
-      const t = dossier.target;
-      const rvVals = dossier.gaia_dr4.rv_epochs.map((r) => r.rv_kms);
-      const kEst = rvVals.length >= 2 ? 0.5 * (Math.max(...rvVals) - Math.min(...rvVals)) : 0.0;
-      const nss = dossier.gaia_dr4.meta.nss_solution_type || "NONE";
-      const nbRisk = dossier.gaia_dr4.neighbors.length > 0 ? 0.9 : 0.0;
-      const predVerdict =
-        nss !== "NONE" || kEst >= 4.0
-          ? "FP_EB"
-          : nbRisk >= 0.75
-            ? "FP_NEB"
-            : t.lamost_n_nights === 0 && dossier.gaia_dr4.rv_epochs.length < 4
-              ? "INCONCLUSIVE"
-              : "PC_PRIORITY";
-
-      // Script that runs cleanly inside air-gapped sandbox for this single Gate B target
-      const caseScript = `import argparse, json
-from pathlib import Path
-import numpy as np
-import pandas as pd
-
-p = argparse.ArgumentParser()
-p.add_argument("--input-dir", type=Path, required=True)
-p.add_argument("--output-dir", type=Path, required=True)
-args = p.parse_args()
-args.output_dir.mkdir(parents=True, exist_ok=True)
-
-tid = ${JSON.stringify(t.toi_id)}
-cat = pd.read_parquet(args.input_dir / "toi_catalog_batch_01.parquet")
-row = cat[cat["toi_id"].astype(str) == tid].iloc[0]
-_ = pd.read_parquet(args.input_dir / "tess_lightcurves" / f"{tid}.parquet")
-gaia_df = pd.read_parquet(args.input_dir / "gaia_dr4_astrometry_nss.parquet")
-g_row = gaia_df[gaia_df["toi_id"].astype(str) == tid].iloc[0]
-rv_df = pd.read_parquet(args.input_dir / "gaia_dr4_rv_epochs.parquet")
-rv_sub = rv_df[rv_df["toi_id"].astype(str) == tid]
-nb_df = pd.read_parquet(args.input_dir / "gaia_dr4_neighbors.parquet")
-nb_sub = nb_df[nb_df["toi_id"].astype(str) == tid]
-lam_path = args.input_dir / "lamost_dr11_epochs.parquet"
-lam_sub = pd.read_parquet(lam_path) if lam_path.exists() else pd.DataFrame(columns=["toi_id"])
-lam_sub = lam_sub[lam_sub["toi_id"].astype(str) == tid]
-
-k_val = float(0.5 * (rv_sub["rv_kms"].max() - rv_sub["rv_kms"].min())) if len(rv_sub) >= 2 else 0.0
-nss_type = str(g_row["nss_solution_type"])
-n_lam = int(row["lamost_n_nights"])
-lam_drv = None
-if n_lam > 0 and len(lam_sub) > 0:
-    good = lam_sub[(lam_sub["snr"] >= 8.0) & (lam_sub["quality_flag"] == "GOOD")]
-    if len(good) >= 2:
-        lam_drv = round(float(good["rv_kms"].max() - good["rv_kms"].min()), 3)
-
-nb_risk = 0.0
-for _, nb in nb_sub.iterrows():
-    fr = 10.0 ** (-0.4 * float(nb["delta_gmag"]))
-    max_d = (fr / (1.0 + fr)) * 1e6 * 0.5
-    nb_risk = max(nb_risk, min(1.0, max_d / max(float(row["tess_depth_ppm"]), 1.0)))
-
-verdict = "FP_EB" if (nss_type != "NONE" or k_val >= 4.0) else ("FP_NEB" if nb_risk >= 0.75 else ("INCONCLUSIVE" if len(rv_sub) < 4 else "PC_PRIORITY"))
-sources = ["TESS", "Gaia_DR4"] + (["LAMOST_DR11"] if n_lam > 0 else [])
-
-doc = {
-    "identity": {"task_id": "gaia-toi-vetting-v1", "batch_id": "week_01", "data_version_sha256": "1.0.0-demo", "submitter_type": "human_plus_agent"},
-    "denominator": {"n_input": 1, "n_valid": 0 if verdict == "INCONCLUSIVE" else 1, "n_inconclusive": 1 if verdict == "INCONCLUSIVE" else 0, "n_planet_candidate": 1 if verdict == "PC_PRIORITY" else 0, "n_false_positive": 1 if verdict.startswith("FP_") else 0},
-    "items": [{
-        "target_id": tid,
-        "gaia_dr4_source_id": str(row["gaia_dr4_source_id"]),
-        "verdict": verdict,
-        "confidence": 0.91,
-        "measurements": {
-            "tess_period_days": float(row["tess_period_days"]),
-            "tess_odd_even_diff_ppm": 45.0,
-            "gaia_rv_semi_amp_kms": round(k_val, 3),
-            "gaia_rv_n_epochs": int(len(rv_sub)),
-            "lamost_delta_rv_kms": lam_drv,
-            "lamost_n_nights": n_lam,
-            "neighbor_blend_risk": round(nb_risk, 3),
-        },
-        "evidence": {"rejection_or_support_reason": f"Case verification on {tid}: Gaia K={k_val:.2f} km/s, NSS={nss_type}, LAMOST nights={n_lam}.", "data_sources_used": sources, "diagnostic_plot_relpath": None},
-    }],
-    "provenance": {"script_sha256": "case_repro_v1", "random_seed": 42, "dependencies": {}},
-}
-(args.output_dir / "verdict.json").write_text(json.dumps(doc), encoding="utf-8")
-`;
-      const verdictDoc = {
-        identity: { task_id: "gaia-toi-vetting-v1", batch_id: "week_01", data_version_sha256: "1.0.0-demo", submitter_type: "human_plus_agent" },
-        denominator: {
-          n_input: 1,
-          n_valid: predVerdict === "INCONCLUSIVE" ? 0 : 1,
-          n_inconclusive: predVerdict === "INCONCLUSIVE" ? 1 : 0,
-          n_planet_candidate: predVerdict === "PC_PRIORITY" ? 1 : 0,
-          n_false_positive: predVerdict.startsWith("FP_") ? 1 : 0,
-        },
-        items: [
-          {
-            target_id: t.toi_id,
-            gaia_dr4_source_id: t.gaia_dr4_source_id,
-            verdict: predVerdict,
-            confidence: 0.91,
-            measurements: {
-              tess_period_days: t.tess_period_days,
-              tess_odd_even_diff_ppm: 45.0,
-              gaia_rv_semi_amp_kms: Number(kEst.toFixed(3)),
-              gaia_rv_n_epochs: dossier.gaia_dr4.rv_epochs.length,
-              lamost_delta_rv_kms: dossier.lamost_nights.length >= 2 ? Number((Math.max(...dossier.lamost_nights.map((l) => l.rv_kms)) - Math.min(...dossier.lamost_nights.map((l) => l.rv_kms))).toFixed(3)) : null,
-              lamost_n_nights: t.lamost_n_nights,
-              neighbor_blend_risk: nbRisk,
-            },
-            evidence: {
-              rejection_or_support_reason: `Case verification on ${t.toi_id}: Gaia K=${kEst.toFixed(2)} km/s, NSS=${nss}, LAMOST nights=${t.lamost_n_nights}.`,
-              data_sources_used: t.available_sources,
-              diagnostic_plot_relpath: null,
-            },
-          },
-        ],
-        provenance: { script_sha256: "case_repro_v1", random_seed: 42, dependencies: {} },
-      };
-
-      const sub = await api.submitFiles("gate_b", verdictDoc, caseScript, apiKey);
-      await api.streamSubmission(sub.submission_id, apiKey, (evt) => {
-        setStreamLog(evt);
-      });
-      const updated = await api.getDossier(selectedId);
-      setDossier(updated);
-    } catch (e: any) {
-      setSubmitErr(e.message || "提交失败");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const rvVals = dossier?.gaia_dr4.rv_epochs.map((r) => r.rv_kms) ?? [];
+  const kEst = rvVals.length >= 2 ? 0.5 * (Math.max(...rvVals) - Math.min(...rvVals)) : dossier?.gaia_dr4.meta.rv_semi_amp_kms ?? 0;
 
   return (
     <div className="grid gap-5 lg:grid-cols-12">
@@ -234,7 +106,7 @@ doc = {
           />
         </div>
 
-        <div className="max-h-[680px] space-y-1.5 overflow-y-auto pr-1">
+        <div className="max-h-[760px] space-y-1.5 overflow-y-auto pr-1">
           {filteredTargets.map((t) => {
             const active = t.toi_id === selectedId;
             return (
@@ -269,10 +141,10 @@ doc = {
       <section className="space-y-5 lg:col-span-8">
         {dossier ? (
           <>
-            {/* Target header & instant Gate B sandbox trigger */}
+            {/* Target header + live orbital telemetry + upload submit actions */}
             <div className="surface-card p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="space-y-1">
+              <div className="grid items-center gap-4 lg:grid-cols-12">
+                <div className="space-y-2.5 lg:col-span-7">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="font-mono-code text-lg font-semibold" style={{ color: "var(--ink-primary)" }}>
                       {dossier.target.toi_id}
@@ -289,44 +161,58 @@ doc = {
                     <span>NSS 解: <code className="font-mono-code">{dossier.gaia_dr4.meta.nss_solution_type || "NONE"}</code></span>
                     <span>10″内邻星: {dossier.gaia_dr4.neighbors.length} 颗</span>
                   </div>
-                </div>
 
-                <div className="flex items-center gap-2">
-                  <Tooltip label="提交单星可复跑脚本至断网沙箱验算">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Tooltip label="上传本星 reproduce.py + verdict.json，或填入示范脚本后核验打分">
+                      <button
+                        type="button"
+                        disabled={!user}
+                        onClick={() => onOpenSubmitModal("gate_b", dossier)}
+                        className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
+                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+                      >
+                        <IconUpload size={14} />
+                        <span>上传 / 提交验算</span>
+                      </button>
+                    </Tooltip>
                     <button
                       type="button"
-                      disabled={submitting || !user}
-                      onClick={handleRunLiveReproDemo}
-                      className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
-                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+                      disabled={!user}
+                      onClick={() => onOpenSubmitModal("gate_a", dossier)}
+                      className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
+                      style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
                     >
-                      <IconUpload size={14} />
-                      <span>{submitting ? "沙箱重跑验算中..." : "提交单星复跑验算"}</span>
+                      <IconTrophy size={13} />
+                      <span>Gate A 盲测打榜</span>
                     </button>
-                  </Tooltip>
+                  </div>
+                </div>
+
+                <div className="surface-panel overflow-hidden lg:col-span-5">
+                  <OrbitalTransitCanvas
+                    toiId={dossier.target.toi_id}
+                    periodDays={dossier.target.tess_period_days}
+                    depthPpm={dossier.target.tess_depth_ppm}
+                    rvSemiAmpKms={kEst}
+                    nssType={dossier.gaia_dr4.meta.nss_solution_type || "NONE"}
+                    neighborCount={dossier.gaia_dr4.neighbors.length}
+                    dark={dark}
+                    height={145}
+                  />
                 </div>
               </div>
 
-              {submitErr && (
-                <div className="mt-3 rounded-xl p-2.5 text-xs" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>
-                  {submitErr}
-                </div>
-              )}
-
-              {streamLog && (
+              {lastSubmitEvt && lastSubmitEvt.status !== "QUEUED" && lastSubmitEvt.status !== "RUNNING" && (
                 <div className="surface-panel mt-3.5 flex flex-wrap items-center justify-between gap-3 p-3 text-xs">
                   <div className="flex items-center gap-2">
-                    <IconBolt size={14} />
-                    <span className="font-medium">实时沙箱流水线：</span>
-                    <StatusPill status={streamLog.status} />
+                    <IconBolt size={14} style={{ color: "var(--accent-strong)" }} />
+                    <span className="font-medium">最新沙箱回执（提交 #{lastSubmitEvt.submission_id}）：</span>
+                    <StatusPill status={lastSubmitEvt.status} />
                   </div>
-                  {streamLog.verification && (
-                    <div className="flex flex-wrap items-center gap-3 tabular-nums" style={{ color: "var(--ink-secondary)" }}>
-                      <span>L0 溯源: {streamLog.verification.metrics?.l0_repro_consistency === 1 ? "通过" : "待检"}</span>
-                      <span>动态探针: {streamLog.verification.metrics?.l2_source_probe_pass === 1 ? "通过" : "未过"}</span>
-                      <span>耗时: {streamLog.verification.execution_time_sec}s</span>
-                    </div>
-                  )}
+                  <div className="flex flex-wrap items-center gap-3 font-mono-code tabular-nums" style={{ color: "var(--ink-secondary)" }}>
+                    <span>积分变动: {(lastSubmitEvt.score_delta ?? 0) >= 0 ? `+${lastSubmitEvt.score_delta}` : lastSubmitEvt.score_delta}</span>
+                    {lastSubmitEvt.verification?.execution_time_sec && <span>耗时: {lastSubmitEvt.verification.execution_time_sec}s</span>}
+                  </div>
                 </div>
               )}
             </div>
@@ -343,7 +229,7 @@ doc = {
 
               <div className="surface-card p-4">
                 <div className="mb-1 flex items-center justify-between text-xs">
-                  <span className="font-semibold">Gaia DR4 与 LAMOST 视向速度相位</span>
+                  <span className="font-semibold">Gaia DR4 + LAMOST 径向速度曲线</span>
                   <span className="tabular-nums" style={{ color: "var(--ink-muted)" }}>
                     Gaia {dossier.gaia_dr4.rv_epochs.length} 次 · K={dossier.gaia_dr4.meta.rv_semi_amp_kms ?? 0} km/s
                   </span>
@@ -393,7 +279,7 @@ doc = {
                 {dossier.submissions.map((s) => (
                   <div key={s.id} className="surface-panel flex flex-col gap-1.5 p-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono-code font-medium">提交 #{s.id} · {s.submission_type}</span>
+                      <span className="font-mono-code font-medium">提交 #{s.id} · 质量分 {(s.public_reward * 100).toFixed(1)}</span>
                       <div className="flex items-center gap-2">
                         {s.verdict_item && <StatusPill status={s.verdict_item.verdict} />}
                         <StatusPill status={s.status} />

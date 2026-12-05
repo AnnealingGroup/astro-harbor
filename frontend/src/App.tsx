@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { api, FunnelOverview, PublicUser } from "./api/client";
+import { api, FunnelOverview, PublicUser, StreamSubmissionEvent, ToiDossier } from "./api/client";
 import {
+  IconBookOpen,
   IconBrandOrbit,
   IconCheck,
   IconCompass,
@@ -10,28 +11,41 @@ import {
   IconSun,
   IconTelescope,
   IconTerminal,
+  IconTrophy,
   IconWaveform,
   IconX,
 } from "./components/icons/Icons";
+import { StarfieldCanvas } from "./components/space/StarfieldCanvas";
 import { PillSelect, Tooltip } from "./components/ui/Controls";
+import { HelpDrawer } from "./components/ui/HelpDrawer";
+import { MarkdownMath } from "./components/ui/MarkdownMath";
+import { SubmissionModal } from "./components/ui/SubmissionModal";
 import { AttackArenaView } from "./views/AttackArenaView";
+import { LeaderboardView } from "./views/LeaderboardView";
 import { ObservatoryView } from "./views/ObservatoryView";
 import { OverviewView } from "./views/OverviewView";
 import { WorkbenchView } from "./views/WorkbenchView";
 
-type TabId = "overview" | "workbench" | "attack" | "observatory";
+type TabId = "overview" | "workbench" | "attack" | "observatory" | "leaderboard";
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>("overview");
-  const [dark, setDark] = useState<boolean>(false);
+  const [dark, setDark] = useState<boolean>(true);
   const [role, setRole] = useState<"contestant" | "skeptic" | "expert">("contestant");
   const [user, setUser] = useState<PublicUser | null>(null);
   const [apiKey, setApiKey] = useState<string>("");
   const [funnel, setFunnel] = useState<FunnelOverview | null>(null);
   const [workbenchToi, setWorkbenchToi] = useState<string>("TOI-3793.01");
+
   const [skillModalOpen, setSkillModalOpen] = useState(false);
+  const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [skillMd, setSkillMd] = useState<string>("");
   const [copied, setCopied] = useState(false);
+
+  const [submitModalOpen, setSubmitModalOpen] = useState(false);
+  const [submitTrack, setSubmitTrack] = useState<"gate_a" | "gate_b">("gate_b");
+  const [submitDossier, setSubmitDossier] = useState<ToiDossier | null>(null);
+  const [lastSubmitEvt, setLastSubmitEvt] = useState<StreamSubmissionEvent | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -61,6 +75,12 @@ export const App: React.FC = () => {
     }
   };
 
+  const openSubmitModal = (track: "gate_a" | "gate_b", dossier: ToiDossier | null = null) => {
+    setSubmitTrack(track);
+    setSubmitDossier(dossier);
+    setSubmitModalOpen(true);
+  };
+
   const copyAgentPrompt = async () => {
     const snippet = `请读取 ${window.location.origin}/api/v1/skill.md 并使用 API Key 接入 AstroHarbor《Gaia.AI 寻找新行星》比赛，先完成 Gate A 盲测认证，再认领 Week 1 长尾 TOI 开展多源排假与复跑提交。`;
     await navigator.clipboard.writeText(snippet);
@@ -72,135 +92,183 @@ export const App: React.FC = () => {
     { id: "overview", label: "星海总览", icon: <IconCompass size={15} /> },
     { id: "workbench", label: "证据工作台", icon: <IconWaveform size={15} /> },
     { id: "attack", label: "猎假擂台", icon: <IconShieldCheck size={15} /> },
-    { id: "observatory", label: "兴隆 VaaS & 榜单", icon: <IconTelescope size={15} /> },
+    { id: "observatory", label: "兴隆实拍", icon: <IconTelescope size={15} /> },
+    { id: "leaderboard", label: "星际榜单", icon: <IconTrophy size={15} /> },
   ];
 
   return (
-    <div className="min-h-screen pb-14">
-      {/* Top frameless sticky bar */}
-      <header
-        className="sticky top-0 z-40 backdrop-blur-md"
-        style={{ backgroundColor: dark ? "oklch(0.165 0.008 65 / 0.86)" : "oklch(0.978 0.008 78 / 0.86)" }}
-      >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-6">
-            <button
-              type="button"
-              onClick={() => setTab("overview")}
-              className="interactive-btn flex items-center gap-2.5 text-left"
-            >
-              <span
-                className="flex h-8 w-8 items-center justify-center rounded-xl"
-                style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+    <div className="relative min-h-screen pb-14">
+      <StarfieldCanvas dark={dark} />
+
+      <div className="relative z-10">
+        {/* Top frameless frosted sticky telemetry bar */}
+        <header
+          className="sticky top-0 z-40 backdrop-blur-xl"
+          style={{
+            backgroundColor: dark ? "oklch(0.115 0.018 258 / 0.78)" : "oklch(0.975 0.008 245 / 0.84)",
+          }}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+            <div className="flex flex-wrap items-center gap-5">
+              <button
+                type="button"
+                onClick={() => setTab("overview")}
+                className="interactive-btn flex items-center gap-2.5 text-left"
               >
-                <IconBrandOrbit size={18} />
-              </span>
-              <div>
-                <div className="text-sm font-semibold tracking-tight">AstroHarbor</div>
-                <div className="text-[10px]" style={{ color: "var(--ink-muted)" }}>
-                  科学验证竞技场
+                <span
+                  className="flex h-8 w-8 items-center justify-center rounded-xl"
+                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                >
+                  <IconBrandOrbit size={18} />
+                </span>
+                <div>
+                  <div className="text-sm font-semibold tracking-tight">AstroHarbor</div>
+                  <div className="text-[10px]" style={{ color: "var(--ink-muted)" }}>
+                    星际科学验证台
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
 
-            <nav className="flex flex-wrap items-center gap-1 rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
-              {navItems.map((n) => {
-                const active = tab === n.id;
-                return (
-                  <button
-                    key={n.id}
-                    type="button"
-                    onClick={() => setTab(n.id)}
-                    className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: active ? "var(--bg-elevated)" : "transparent",
-                      color: active ? "var(--ink-primary)" : "var(--ink-secondary)",
-                      boxShadow: active ? "var(--shadow-soft)" : "none",
-                    }}
-                  >
-                    {n.icon}
-                    <span>{n.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+              <nav className="flex flex-wrap items-center gap-1 rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
+                {navItems.map((n) => {
+                  const active = tab === n.id;
+                  return (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => setTab(n.id)}
+                      className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
+                      style={{
+                        backgroundColor: active ? "var(--bg-elevated)" : "transparent",
+                        color: active ? "var(--ink-primary)" : "var(--ink-secondary)",
+                        boxShadow: active ? "var(--shadow-soft)" : "none",
+                      }}
+                    >
+                      {n.icon}
+                      <span>{n.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => setTab("leaderboard")}
+                  className="interactive-btn hidden rounded-full px-3 py-1 text-xs tabular-nums sm:inline-flex"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}
+                >
+                  积分 <strong className="ml-1 font-mono-code" style={{ color: "var(--accent-strong)" }}>{user.public_score}</strong>
+                </button>
+              )}
+
+              <PillSelect
+                ariaLabel="切换演示身份"
+                value={role}
+                onChange={(v) => switchRole(v as "contestant" | "skeptic" | "expert")}
+                options={[
+                  { value: "contestant", label: "参赛者（林栖 + AI）" },
+                  { value: "skeptic", label: "猎假侦探（沈星）" },
+                  { value: "expert", label: "台里专家（兴隆站）" },
+                ]}
+              />
+
+              <Tooltip label="规则百科与积分说明">
+                <button
+                  type="button"
+                  aria-label="打开规则百科与积分说明"
+                  onClick={() => setHelpDrawerOpen(true)}
+                  className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
+                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                >
+                  <IconBookOpen size={15} />
+                </button>
+              </Tooltip>
+
+              <Tooltip label="获取 Agent 一键接入协议">
+                <button
+                  type="button"
+                  aria-label="获取 Agent 一键接入协议"
+                  onClick={openSkillModal}
+                  className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+                >
+                  <IconTerminal size={15} />
+                </button>
+              </Tooltip>
+
+              <Tooltip label={dark ? "切换星图浅色" : "切换深空夜览"}>
+                <button
+                  type="button"
+                  aria-label="切换色彩模式"
+                  onClick={() => setDark((d) => !d)}
+                  className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+                >
+                  {dark ? <IconSun size={15} /> : <IconMoon size={15} />}
+                </button>
+              </Tooltip>
+            </div>
           </div>
+        </header>
 
-          <div className="flex items-center gap-2.5">
-            {user && (
-              <span className="hidden rounded-full px-3 py-1 text-xs tabular-nums sm:inline-flex" style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}>
-                积分 <strong className="ml-1 font-mono-code" style={{ color: "var(--ink-primary)" }}>{user.public_score}</strong>
-              </span>
-            )}
-
-            <PillSelect
-              ariaLabel="切换演示身份"
-              value={role}
-              onChange={(v) => switchRole(v as "contestant" | "skeptic" | "expert")}
-              options={[
-                { value: "contestant", label: "参赛者（林栖 + AI）" },
-                { value: "skeptic", label: "猎假侦探（沈星）" },
-                { value: "expert", label: "台里专家（兴隆站）" },
-              ]}
+        {/* Main Content */}
+        <main className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+          {tab === "overview" && (
+            <OverviewView
+              funnel={funnel}
+              user={user}
+              dark={dark}
+              onOpenWorkbench={(toiId) => {
+                if (toiId) setWorkbenchToi(toiId);
+                setTab("workbench");
+              }}
+              onOpenSkillModal={openSkillModal}
+              onOpenGateASubmit={() => openSubmitModal("gate_a", null)}
             />
+          )}
+          {tab === "workbench" && (
+            <WorkbenchView
+              initialToiId={workbenchToi}
+              user={user}
+              dark={dark}
+              lastSubmitEvt={lastSubmitEvt}
+              onOpenSubmitModal={openSubmitModal}
+            />
+          )}
+          {tab === "attack" && (
+            <AttackArenaView apiKey={apiKey} user={user} onRefreshUser={() => switchRole(role)} />
+          )}
+          {tab === "observatory" && (
+            <ObservatoryView apiKey={apiKey} user={user} dark={dark} onRefreshUser={() => switchRole(role)} />
+          )}
+          {tab === "leaderboard" && (
+            <LeaderboardView onOpenGateASubmit={() => openSubmitModal("gate_a", null)} />
+          )}
+        </main>
+      </div>
 
-            <Tooltip label="获取 Agent 一键接入协议">
-              <button
-                type="button"
-                aria-label="获取 Agent 一键接入协议"
-                onClick={openSkillModal}
-                className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
-                style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
-              >
-                <IconTerminal size={15} />
-              </button>
-            </Tooltip>
-
-            <Tooltip label={dark ? "切换暖纸浅色" : "切换深空暖墨"}>
-              <button
-                type="button"
-                aria-label="切换色彩模式"
-                onClick={() => setDark((d) => !d)}
-                className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
-                style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
-              >
-                {dark ? <IconSun size={15} /> : <IconMoon size={15} />}
-              </button>
-            </Tooltip>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
-        {tab === "overview" && (
-          <OverviewView
-            funnel={funnel}
-            user={user}
-            dark={dark}
-            onOpenWorkbench={(toiId) => {
-              if (toiId) setWorkbenchToi(toiId);
-              setTab("workbench");
-            }}
-            onOpenSkillModal={openSkillModal}
-          />
-        )}
-        {tab === "workbench" && (
-          <WorkbenchView initialToiId={workbenchToi} apiKey={apiKey} user={user} dark={dark} />
-        )}
-        {tab === "attack" && (
-          <AttackArenaView apiKey={apiKey} user={user} onRefreshUser={() => switchRole(role)} />
-        )}
-        {tab === "observatory" && (
-          <ObservatoryView apiKey={apiKey} user={user} dark={dark} />
-        )}
-      </main>
+      {/* Submission & Gate A Ranking Modal */}
+      <SubmissionModal
+        open={submitModalOpen}
+        initialTrack={submitTrack}
+        dossier={submitDossier}
+        apiKey={apiKey}
+        user={user}
+        onClose={() => setSubmitModalOpen(false)}
+        onCompleted={(evt) => {
+          setLastSubmitEvt(evt);
+          switchRole(role);
+        }}
+      />
 
       {/* Click-outside-to-close Agent Skill Modal */}
       {skillModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
-          style={{ backgroundColor: "oklch(0 0 0 / 0.35)" }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+          style={{ backgroundColor: "oklch(0 0 0 / 0.5)" }}
           onClick={() => setSkillModalOpen(false)}
         >
           <div
@@ -236,24 +304,53 @@ export const App: React.FC = () => {
               </div>
             </div>
 
-            <div className="surface-panel space-y-2 p-3.5 text-xs">
-              <div className="font-medium">CLI 快速命令</div>
-              <pre className="font-mono-code overflow-x-auto text-[11px]" style={{ color: "var(--ink-secondary)" }}>
-{`astro batch list
+            <div className="surface-panel p-4">
+              <MarkdownMath
+                content={`### CLI 安装与快速上手
+\`\`\`bash
+# 1. 一键安装官方公开 CLI（无需克隆平台私密代码库，Python >= 3.11）
+pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
+
+# 2. 登录当前竞赛服务
+astro login --token <YOUR_API_KEY> --api-url ${window.location.origin}/api/v1
+
+# 3. 领包、本地校验与提交打榜（支持 gate_a / gate_b）
+astro batch list
 astro batch claim 1 --track gate_b --toi TOI-3793.01 --out ./work
 astro verify --verdict ./work/verdict.json --script ./work/reproduce.py
-astro submit --track gate_b --verdict ./work/verdict.json --script ./work/reproduce.py`}
-              </pre>
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py
+\`\`\``}
+              />
             </div>
 
-            <div className="surface-panel max-h-[260px] overflow-y-auto p-3.5">
-              <pre className="font-mono-code whitespace-pre-wrap text-[11px] leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
-                {skillMd || "正在加载 /api/v1/skill.md ..."}
-              </pre>
+            <div className="surface-panel max-h-[300px] overflow-y-auto p-4">
+              {skillMd ? (
+                <MarkdownMath content={skillMd} />
+              ) : (
+                <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                  正在加载并渲染接入协议...
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
+
+      {/* Persistent subtle right-edge drawer handle when closed */}
+      {!helpDrawerOpen && (
+        <button
+          type="button"
+          onClick={() => setHelpDrawerOpen(true)}
+          className="surface-float interactive-btn fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-2xl rounded-r-none px-2 py-3 text-[11px] font-medium lg:flex"
+          style={{ color: "var(--accent-strong)" }}
+          aria-label="展开右侧规则与积分文档"
+        >
+          <IconBookOpen size={15} />
+          <span className="[writing-mode:vertical-rl]">积分与帮助</span>
+        </button>
+      )}
+
+      <HelpDrawer open={helpDrawerOpen} onClose={() => setHelpDrawerOpen(false)} />
     </div>
   );
 };

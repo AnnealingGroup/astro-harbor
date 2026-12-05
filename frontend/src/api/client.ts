@@ -22,6 +22,36 @@ export interface FunnelOverview {
   upheld_challenges_count: number;
 }
 
+export interface GateABoardEntry {
+  user_id: number;
+  handle: string;
+  display_name: string;
+  submission_id: number;
+  reward: number;
+  score_100: number;
+  l1_class_f1: number;
+  l1_trap_rejection_rate: number;
+  l1_rv_amp_mae_kms: number;
+  created_at: string;
+}
+
+export interface LeaderboardPayload {
+  gate_a_board: GateABoardEntry[];
+  main_board: PublicUser[];
+  skeptic_board: PublicUser[];
+  credit_ledger: any[];
+}
+
+export interface StreamSubmissionEvent {
+  submission_id: number;
+  track?: string;
+  status: string;
+  stake_amount?: number;
+  public_reward: number;
+  score_delta?: number;
+  verification?: any;
+}
+
 export interface ToiSummary {
   toi_id: string;
   gaia_dr4_source_id: string;
@@ -146,10 +176,11 @@ export const api = {
       apiKey
     );
   },
+  getStarterKit: () => reqJson<{ task_id: string; script: string; public_verdict: unknown }>("/tasks/gaia-toi-vetting-v1/starter-kit"),
   streamSubmission: async (
     submissionId: number,
     apiKey: string,
-    onEvent: (evt: { submission_id: number; status: string; public_reward: number; verification: any }) => void
+    onEvent: (evt: StreamSubmissionEvent) => void
   ) => {
     const res = await fetch(`${API_BASE}/submissions/${submissionId}/stream`, {
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -206,6 +237,6 @@ export const api = {
       },
       apiKey
     ),
-  getLeaderboard: () => reqJson<{ main_board: PublicUser[]; skeptic_board: PublicUser[]; credit_ledger: any[] }>("/leaderboard"),
+  getLeaderboard: () => reqJson<LeaderboardPayload>("/leaderboard"),
 };
 

@@ -1,8 +1,40 @@
 import React, { useEffect, useState } from "react";
-import { api, FunnelOverview, PublicUser, ToiDossier } from "../api/client";
+import { api, FunnelOverview, PublicUser, ToiDossier, ToiSummary } from "../api/client";
 import { GaiaRvPhaseChart, TessLightcurveChart } from "../components/charts/AstroCharts";
-import { IconBolt, IconCheck, IconCompass, IconPlay, IconTelescope } from "../components/icons/Icons";
+import { IconBolt, IconCompass, IconPlay, IconTelescope, IconTrophy } from "../components/icons/Icons";
+import { OrbitalTransitCanvas } from "../components/space/OrbitalTransitCanvas";
+import { SkyMapCanvas } from "../components/space/SkyMapCanvas";
 import { StatusPill } from "../components/ui/Controls";
+
+const HERO_PRESETS = [
+  {
+    toiId: "TOI-3793.01",
+    label: "TOI-3793.01 · 食双星假阳性",
+    periodDays: 4.215,
+    depthPpm: 9800,
+    rvSemiAmpKms: 28.4,
+    nssType: "SB1",
+    neighborCount: 0,
+  },
+  {
+    toiId: "TOI-4101.01",
+    label: "TOI-4101.01 · 优先行星候选",
+    periodDays: 3.842,
+    depthPpm: 5400,
+    rvSemiAmpKms: 0.14,
+    nssType: "NONE",
+    neighborCount: 0,
+  },
+  {
+    toiId: "TOI-4108.01",
+    label: "TOI-4108.01 · 邻星串光稀释",
+    periodDays: 4.55,
+    depthPpm: 6500,
+    rvSemiAmpKms: 0.22,
+    nssType: "NONE",
+    neighborCount: 1,
+  },
+];
 
 export const OverviewView: React.FC<{
   funnel: FunnelOverview | null;
@@ -10,66 +42,122 @@ export const OverviewView: React.FC<{
   dark: boolean;
   onOpenWorkbench: (toiId?: string) => void;
   onOpenSkillModal: () => void;
-}> = ({ funnel, dark, onOpenWorkbench, onOpenSkillModal }) => {
+  onOpenGateASubmit: () => void;
+}> = ({ funnel, dark, onOpenWorkbench, onOpenSkillModal, onOpenGateASubmit }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [heroPresetIdx, setHeroPresetIdx] = useState(0);
   const [demoDossier, setDemoDossier] = useState<ToiDossier | null>(null);
+  const [targets, setTargets] = useState<ToiSummary[]>([]);
 
   useEffect(() => {
     api.getDossier("TOI-3793.01").then(setDemoDossier).catch(() => {});
+    api.getTargets().then(setTargets).catch(() => {});
   }, []);
 
   const total = funnel?.macro_tess_total ?? 5322;
+  const heroSys = HERO_PRESETS[heroPresetIdx];
   const segments = [
-    { label: "一键初筛排除 (~10%)", val: funnel?.auto_screened_10pct ?? 538, color: "#9c9488" },
-    { label: "长尾复杂悬案池", val: funnel?.longtail_complex_pool ?? 3840, color: "#0072B2" },
-    { label: "Gaia DR4 新增线索", val: funnel?.gaia_dr4_new_clues ?? 146, color: "#009E73" },
-    { label: "LAMOST DR11 覆盖 (282 颗 ExoFOP 记录=0)", val: funnel?.lamost_dr11_covered ?? 821, color: "#CC79A7" },
-    { label: "兴隆下周实拍窗口 (36 星 / 44 窗口)", val: funnel?.xinglong_weekly_windows ?? 44, color: "#D55E00" },
+    { label: "一键初筛排除 (~10%)", val: funnel?.auto_screened_10pct ?? 538, color: "#94a3b8" },
+    { label: "长尾复杂悬案池", val: funnel?.longtail_complex_pool ?? 3840, color: dark ? "#38BDF8" : "#0072B2" },
+    { label: "Gaia DR4 新增线索", val: funnel?.gaia_dr4_new_clues ?? 146, color: dark ? "#34D399" : "#009E73" },
+    { label: "LAMOST DR11 覆盖 (282 颗 ExoFOP 记录=0)", val: funnel?.lamost_dr11_covered ?? 821, color: dark ? "#F472B6" : "#CC79A7" },
+    { label: "兴隆下周实拍窗口 (36 星 / 44 窗口)", val: funnel?.xinglong_weekly_windows ?? 44, color: dark ? "#F59E0B" : "#D55E00" },
   ];
   const segSum = segments.reduce((acc, s) => acc + s.val, 0);
 
   return (
     <div className="space-y-6">
-      {/* Compact Hero + Proportional Segmented Funnel */}
+      {/* Interstellar Hero Mission Console */}
       <section className="surface-card p-6 sm:p-7">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}>
+        <div className="grid items-center gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <div
+              className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+            >
+              <span className="star-pulse h-2 w-2 rounded-full" style={{ backgroundColor: "var(--accent-strong)" }} />
               <IconCompass size={14} />
-              <span>《Gaia.AI 寻找新行星》 · 双轨科学验证竞技场</span>
+              <span>《Gaia.AI 寻找新行星》 · 深空协同观测与沙箱验证台</span>
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-[26px]" style={{ color: "var(--ink-primary)" }}>
-              清查 NASA TESS {total.toLocaleString()} 颗未确认行星悬案
+
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]" style={{ color: "var(--ink-primary)" }}>
+              清查 NASA TESS {total.toLocaleString()} 颗未确认系外行星悬案
             </h1>
+
             <p className="text-sm leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
-              融合 12 月 2 日发布的 Gaia DR4 天测与轨道数据、LAMOST DR11 历史光谱档案及兴隆观测站实拍窗口。所有结论由断网沙箱与公开验算程序复跑裁决，不靠主观打分。
+              融合 12 月 2 日发布的 Gaia DR4 天测轨道、LAMOST DR11 历史光谱档案及国家天文台兴隆站实拍窗口。所有科学结论均在断网容器中复跑裁决，不靠主观投票。
             </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => onOpenWorkbench("TOI-3793.01")}
+                className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+              >
+                <IconPlay size={14} />
+                <span>进入证据工作台</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenGateASubmit}
+                className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
+                style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+              >
+                <IconTrophy size={14} />
+                <span>Gate A 盲测算法打榜</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSkillModal}
+                className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
+                style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+              >
+                <IconBolt size={14} />
+                <span>接入 AI 分身 / CLI</span>
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => onOpenWorkbench("TOI-3793.01")}
-              className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
-              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-            >
-              <IconPlay size={14} />
-              <span>进入证据工作台</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenSkillModal}
-              className="interactive-btn inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-medium"
-              style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
-            >
-              <IconBolt size={14} />
-              <span>接入 AI 分身 / CLI</span>
-            </button>
+
+          {/* Live Keplerian Orbital & Transit Telemetry Canvas */}
+          <div className="surface-panel overflow-hidden p-3 lg:col-span-5">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5 px-1">
+              <span className="text-[11px] font-medium" style={{ color: "var(--ink-secondary)" }}>
+                实时轨道与凌星光变遥测
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {HERO_PRESETS.map((p, idx) => (
+                  <button
+                    key={p.toiId}
+                    type="button"
+                    onClick={() => setHeroPresetIdx(idx)}
+                    className="interactive-btn rounded-full px-2 py-0.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: heroPresetIdx === idx ? "var(--accent-soft)" : "var(--bg-elevated)",
+                      color: heroPresetIdx === idx ? "var(--accent-strong)" : "var(--ink-muted)",
+                    }}
+                  >
+                    {p.toiId}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <OrbitalTransitCanvas
+              toiId={heroSys.toiId}
+              periodDays={heroSys.periodDays}
+              depthPpm={heroSys.depthPpm}
+              rvSemiAmpKms={heroSys.rvSemiAmpKms}
+              nssType={heroSys.nssType}
+              neighborCount={heroSys.neighborCount}
+              dark={dark}
+              height={208}
+            />
           </div>
         </div>
 
-        {/* Proportional in-cell segment visualization */}
+        {/* Proportional in-cell mission funnel */}
         <div className="mt-6 space-y-2.5">
-          <div className="flex h-3 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface)" }}>
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface)" }}>
             {segments.map((seg) => (
               <div
                 key={seg.label}
@@ -77,7 +165,7 @@ export const OverviewView: React.FC<{
                 style={{
                   width: `${Math.max(2, (seg.val / segSum) * 100)}%`,
                   backgroundColor: seg.color,
-                  opacity: 0.85,
+                  opacity: 0.9,
                 }}
               />
             ))}
@@ -96,6 +184,37 @@ export const OverviewView: React.FC<{
         </div>
       </section>
 
+      {/* Interactive All-Sky RA/Dec Starfield Projection */}
+      <section className="surface-card p-5 sm:p-6">
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold" style={{ color: "var(--ink-primary)" }}>
+              全天区长尾 TOI 悬案巡天投影图（Week 1 · {targets.length} 颗实测坐标）
+            </h2>
+            <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
+              悬停光点查看赤经/赤纬与光谱覆盖状态，点击任意目标直达三联多源证据工作台
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]" style={{ color: "var(--ink-secondary)" }}>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "#34D399" }} /> 已复核/确认
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "#F59E0B" }} /> 72h 挑战期
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "#38BDF8" }} /> 已排兴隆实拍
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: "#FB7185" }} /> 已证伪翻盘
+            </span>
+          </div>
+        </div>
+        <div className="surface-panel overflow-hidden p-2">
+          <SkyMapCanvas targets={targets} dark={dark} height={220} onSelectTarget={(id) => onOpenWorkbench(id)} />
+        </div>
+      </section>
+
       {/* 60-Second Interactive Case Walkthrough: TOI-3793.01 */}
       <section className="surface-card p-6 sm:p-7">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -107,7 +226,8 @@ export const OverviewView: React.FC<{
               <StatusPill status="FP_EB" />
             </div>
             <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-              点击下方三步切换观测证据，直观看见 AI 与公众如何逐层翻盘（Gaia DR4 编号 <span className="font-mono-code">4660123456789012345</span> · ExoFOP 光谱上传记录 = 0）
+              点击下方三步切换观测证据，直观看见 AI 与公众如何逐层翻盘（Gaia DR4 编号{" "}
+              <span className="font-mono-code">4660123456789012345</span> · ExoFOP 光谱上传记录 = 0）
             </p>
           </div>
           <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
@@ -157,7 +277,7 @@ export const OverviewView: React.FC<{
             <div className="surface-panel space-y-3 p-4">
               {step === 1 && (
                 <>
-                  <div className="text-xs font-semibold" style={{ color: "var(--info)" }}>阶段一 · 单看 TESS 光变极易误判</div>
+                  <div className="text-xs font-semibold" style={{ color: "var(--accent-strong)" }}>阶段一 · 单看 TESS 光变极易误判</div>
                   <p className="text-xs leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
                     TESS 测到周期 <span className="font-mono-code">4.215 d</span>、深约 <span className="font-mono-code">9800 ppm</span> 的周期性变暗，单凭光变曲线极像一颗热木星候选体，因此积压在未确认列表里。
                   </p>
@@ -173,7 +293,7 @@ export const OverviewView: React.FC<{
               )}
               {step === 3 && (
                 <>
-                  <div className="text-xs font-semibold" style={{ color: "var(--accent-strong)" }}>阶段三 · LAMOST DR11 21 夜公开光谱独立复核</div>
+                  <div className="text-xs font-semibold" style={{ color: "var(--info)" }}>阶段三 · LAMOST DR11 21 夜公开光谱独立复核</div>
                   <p className="text-xs leading-relaxed" style={{ color: "var(--ink-secondary)" }}>
                     虽然 ExoFOP 官网至今显示 0 条上传记录，但 LAMOST DR11 早已存有 21 夜高质量光谱，跨夜测得 <span className="font-mono-code">ΔRV ≈ 54 km/s</span>，与 Gaia DR4 轨道完美互证，100% 坐实食双星假阳性。
                   </p>
@@ -217,4 +337,3 @@ export const OverviewView: React.FC<{
     </div>
   );
 };
-

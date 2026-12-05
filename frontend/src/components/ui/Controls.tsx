@@ -119,6 +119,8 @@ export const StatusPill: React.FC<{ status: string }> = ({ status }) => {
     REJECTED: { label: "反证驳回", bg: "var(--danger-soft)", fg: "var(--danger)" },
     AVAILABLE: { label: "可观测窗口", bg: "var(--bg-subtle)", fg: "var(--ink-secondary)" },
     COMPLETED: { label: "已回传实测", bg: "var(--accent-soft)", fg: "var(--accent-strong)" },
+    VERIFIED: { label: "盲测已通过", bg: "var(--info-soft)", fg: "var(--info)" },
+    FAILED: { label: "验算未通过", bg: "var(--danger-soft)", fg: "var(--danger)" },
     QUEUED: { label: "排队中", bg: "var(--bg-subtle)", fg: "var(--ink-secondary)" },
     RUNNING: { label: "沙箱验算中", bg: "var(--info-soft)", fg: "var(--info)" },
     REJECTED_L0: { label: "L0 复跑驳回", bg: "var(--danger-soft)", fg: "var(--danger)" },

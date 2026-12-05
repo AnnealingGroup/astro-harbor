@@ -3,9 +3,10 @@ import React from "react";
 interface IconProps {
   className?: string;
   size?: number;
+  style?: React.CSSProperties;
 }
 
-const baseProps = (size: number, className?: string) => ({
+const baseProps = (size: number, className?: string, style?: React.CSSProperties) => ({
   width: size,
   height: size,
   viewBox: "0 0 24 24",
@@ -15,6 +16,7 @@ const baseProps = (size: number, className?: string) => ({
   strokeLinecap: "round" as const,
   strokeLinejoin: "round" as const,
   className,
+  style,
   "aria-hidden": true,
 });
 
@@ -39,8 +41,8 @@ export const IconWaveform: React.FC<IconProps> = ({ size = 18, className }) => (
   </svg>
 );
 
-export const IconShieldCheck: React.FC<IconProps> = ({ size = 18, className }) => (
-  <svg {...baseProps(size, className)}>
+export const IconShieldCheck: React.FC<IconProps> = ({ size = 18, className, style }) => (
+  <svg {...baseProps(size, className, style)}>
     <path d="M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3z" />
     <path d="M9.2 12.2l1.9 1.9 3.7-4" />
   </svg>
@@ -107,8 +109,8 @@ export const IconUpload: React.FC<IconProps> = ({ size = 16, className }) => (
   </svg>
 );
 
-export const IconBolt: React.FC<IconProps> = ({ size = 16, className }) => (
-  <svg {...baseProps(size, className)}>
+export const IconBolt: React.FC<IconProps> = ({ size = 16, className, style }) => (
+  <svg {...baseProps(size, className, style)}>
     <path d="M13 2L4.5 13.5H11l-1 8.5 8.5-11.5H12L13 2z" />
   </svg>
 );
@@ -123,5 +125,21 @@ export const IconUser: React.FC<IconProps> = ({ size = 16, className }) => (
 export const IconX: React.FC<IconProps> = ({ size = 16, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
+export const IconTrophy: React.FC<IconProps> = ({ size = 16, className, style }) => (
+  <svg {...baseProps(size, className, style)}>
+    <path d="M8 4h8v5a4 4 0 0 1-8 0V4z" />
+    <path d="M8 5.5H5a1.5 1.5 0 0 0-1.5 1.5v1a3 3 0 0 0 3 3H8" />
+    <path d="M16 5.5h3A1.5 1.5 0 0 1 20.5 7v1a3 3 0 0 1-3 3H16" />
+    <path d="M12 13v4M8.5 20h7" />
+  </svg>
+);
+
+export const IconBookOpen: React.FC<IconProps> = ({ size = 16, className, style }) => (
+  <svg {...baseProps(size, className, style)}>
+    <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22V5.5z" />
+    <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5A2.5 2.5 0 0 1 22 22V5.5z" />
   </svg>
 );

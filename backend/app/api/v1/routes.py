@@ -49,12 +49,14 @@ from verifier_engine.peer_attack import (
     SUBMIT_STAKE,
     adjudicate_certificate,
 )
+from verifier_engine.sandbox import RestrictedSubprocessSandbox
 from verifier_engine.schemas import CertType, FalsificationCertificate, SubmissionTrack
 from verifier_engine.trust import HiddenTrustEngine
 
 router = APIRouter(prefix="/api/v1")
 _store = LocalArtifactStore(settings.artifacts_dir)
 _xinglong = XinglongDigitalTwinAdapter()
+_STARTER_KIT_CACHE: dict[str, Any] | None = None
 
 
 @router.get("/health")
@@ -73,6 +75,12 @@ async def get_skill_md(request: Request) -> str:
 
 > **Base URL**: `{base_url}`  
 > **认证方式**: 在请求头携带 `Authorization: Bearer <YOUR_API_KEY>`
+
+## 0. 安装公开 astro CLI（可选）
+```bash
+pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
+astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
+```
 
 ## 1. 任务概览与双轨制
 - **Gate A（上岗认证关 / 通用算法赛道）**: 提交通用 `reproduce.py`，通过三段式断网盲测（$R_{{L1}} \\ge 0.75$）即可获认证资格。
@@ -187,6 +195,34 @@ async def list_tasks(session: AsyncSession = Depends(get_session)) -> list[dict[
         }
         for r in rows
     ]
+
+
+@router.get("/tasks/gaia-toi-vetting-v1/starter-kit")
+async def get_starter_kit() -> dict[str, Any]:
+    global _STARTER_KIT_CACHE
+    if _STARTER_KIT_CACHE is not None:
+        return _STARTER_KIT_CACHE
+    oracle_path = (
+        Path(__file__).resolve().parents[4]
+        / "tasks"
+        / "gaia-toi-vetting-v1"
+        / "solution"
+        / "oracle_reproduce.py"
+    )
+    if not oracle_path.exists():
+        raise HTTPException(status_code=404, detail="Starter kit script not found")
+    script_text = oracle_path.read_text(encoding="utf-8")
+    pub_dir = settings.dataset_dir / "public"
+    sb = RestrictedSubprocessSandbox()
+    res = await asyncio.to_thread(sb.run_reproduce, oracle_path, pub_dir, 45)
+    if not res.success or res.verdict_data is None:
+        raise HTTPException(status_code=500, detail=f"Starter kit execution failed: {res.stderr[:300]}")
+    _STARTER_KIT_CACHE = {
+        "task_id": "gaia-toi-vetting-v1",
+        "script": script_text,
+        "public_verdict": res.verdict_data,
+    }
+    return _STARTER_KIT_CACHE
 
 
 @router.get("/tasks/{slug}/batches")
@@ -632,10 +668,20 @@ async def stream_submission(
                 run = await session.scalar(
                     select(VerificationRun).where(VerificationRun.submission_id == sub.id).order_by(desc(VerificationRun.created_at))
                 )
+                score_delta = 0.0
+                if sub.status == "VERIFIED" and sub.track == "gate_a":
+                    score_delta = round(100.0 * float(sub.public_reward), 1)
+                elif sub.status in {"CHALLENGE_WINDOW", "CROSS_CONFIRMED"} and sub.track == "gate_b":
+                    score_delta = round(50.0 - float(sub.stake_amount), 1)
+                elif sub.status == "FAILED" and sub.track == "gate_b":
+                    score_delta = round(-float(sub.stake_amount), 1)
                 payload = {
                     "submission_id": sub.id,
+                    "track": sub.track,
                     "status": sub.status,
+                    "stake_amount": sub.stake_amount,
                     "public_reward": sub.public_reward,
+                    "score_delta": score_delta,
                     "verification": run.reward_json if run else None,
                 }
                 yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
@@ -876,8 +922,42 @@ async def observatory_callback(
     target = await session.get(ToiTarget, slot.toi_id)
     if target is not None:
         target.status = "VERIFIED_PHYSICAL"
+
+    settled_points = 150.0 if body.confirmed_planet else 50.0
+    beneficiary: str | None = None
+    gate_b_subs = (
+        await session.execute(
+            select(Submission)
+            .where(Submission.track == "gate_b", Submission.status.in_(["CHALLENGE_WINDOW", "CROSS_CONFIRMED", "EXPERT_APPROVED", "OBS_SCHEDULED", "VERIFIED_PHYSICAL"]))
+            .order_by(desc(Submission.created_at))
+        )
+    ).scalars().all()
+    matched_sub = next((s for s in gate_b_subs if slot.toi_id in (s.target_ids_json or [])), None)
+    if matched_sub is not None:
+        discoverer = await session.get(User, matched_sub.user_id)
+        if discoverer is not None:
+            discoverer.public_score += settled_points
+            beneficiary = discoverer.display_name
+            session.add(
+                CreditLedger(
+                    toi_id=slot.toi_id,
+                    user_id=discoverer.id,
+                    contribution_role="PHYSICAL_CONFIRMATION",
+                    weight=1.0,
+                    points_delta=settled_points,
+                    evidence_hash=hashlib.sha256(f"{slot.slot_id}:{slot.toi_id}:obs".encode()).hexdigest()[:24],
+                    note=f"兴隆观测站实拍回传（K={body.measured_rv_k_kms} km/s，{'确认行星候选' if body.confirmed_planet else '独立实测证伪'}）",
+                )
+            )
     await session.commit()
-    return {"slot_id": slot.slot_id, "toi_id": slot.toi_id, "obs_status": slot.obs_status, "result": slot.followup_result_json}
+    return {
+        "slot_id": slot.slot_id,
+        "toi_id": slot.toi_id,
+        "obs_status": slot.obs_status,
+        "result": slot.followup_result_json,
+        "settled_points": settled_points if beneficiary else 0.0,
+        "beneficiary": beneficiary,
+    }
 
 
 @router.get("/leaderboard")
@@ -885,9 +965,50 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
     users = (await session.execute(select(User).order_by(desc(User.public_score)))).scalars().all()
     skeptics = sorted(users, key=lambda u: u.skeptic_score, reverse=True)
     ledger = (await session.execute(select(CreditLedger).order_by(desc(CreditLedger.created_at)).limit(30))).scalars().all()
+    user_map = {u.id: u for u in users}
     user_names = {u.id: u.display_name for u in users}
 
+    ga_subs = (
+        await session.execute(
+            select(Submission)
+            .where(Submission.track == "gate_a", Submission.status == "VERIFIED")
+            .order_by(desc(Submission.public_reward), desc(Submission.created_at))
+        )
+    ).scalars().all()
+    best_ga_by_user: dict[int, Submission] = {}
+    for s in ga_subs:
+        if s.user_id not in best_ga_by_user:
+            best_ga_by_user[s.user_id] = s
+
+    ga_runs_rows = (
+        await session.execute(
+            select(VerificationRun).where(VerificationRun.submission_id.in_([s.id for s in best_ga_by_user.values()]))
+        )
+    ).scalars().all() if best_ga_by_user else []
+    run_by_sub = {r.submission_id: r for r in ga_runs_rows}
+
+    gate_a_board = []
+    for uid, s in sorted(best_ga_by_user.items(), key=lambda kv: kv[1].public_reward, reverse=True):
+        u = user_map.get(uid)
+        run = run_by_sub.get(s.id)
+        metrics = (run.reward_json or {}).get("metrics", {}) if run else {}
+        gate_a_board.append(
+            {
+                "user_id": uid,
+                "handle": u.handle if u else f"user_{uid}",
+                "display_name": u.display_name if u else f"User#{uid}",
+                "submission_id": s.id,
+                "reward": round(float(s.public_reward), 4),
+                "score_100": round(float(s.public_reward) * 100.0, 2),
+                "l1_class_f1": round(float(metrics.get("l1_class_f1", 0.0)), 4),
+                "l1_trap_rejection_rate": round(float(metrics.get("l1_trap_rejection_rate", 0.0)), 4),
+                "l1_rv_amp_mae_kms": round(float(metrics.get("l1_rv_amp_mae_kms", 0.0)), 3),
+                "created_at": s.created_at.isoformat(),
+            }
+        )
+
     return {
+        "gate_a_board": gate_a_board,
         "main_board": [to_public_user(u).model_dump() for u in users],
         "skeptic_board": [to_public_user(u).model_dump() for u in skeptics],
         "credit_ledger": [

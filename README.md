@@ -32,7 +32,26 @@ cd frontend
 npm install
 npm run dev
 ```
-打开 `http://127.0.0.1:5173`，即可直接体验 `TOI-3793.01` 60 秒交互演示、三联科学图表、单星沙箱复跑、负和猎假翻盘与兴隆观测站专家签批。
+打开 `http://127.0.0.1:5173`，即可直接体验 `TOI-3793.01` 60 秒交互演示、全天投影星图、三联科学图表、上传与 Gate A 盲测打榜、负和猎假翻盘及兴隆观测站专家签批。
+
+---
+
+## 安装与使用公开 astro CLI
+
+> 面向所有参赛者与 AI Agent 的公开轻量 CLI 仓库：`https://github.com/AnnealingGroup/astro-harbor-cli`（不包含服务端私密盲测与评测内核）。
+
+```bash
+# 参赛者 / 外部 Agent 一键安装公开 CLI
+pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
+astro login --token <YOUR_API_KEY> --api-url https://astro.deltae.tech/api/v1
+
+# 常用命令
+astro batch list
+astro batch claim 1 --track gate_b --toi TOI-3793.01 --out ./work
+astro verify --verdict ./work/verdict.json --script ./work/reproduce.py
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py
+astro leaderboard
+```
 
 ---
 
