@@ -202,8 +202,8 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (!apiKey) {
-      setErrMsg("请先选择右上角演示身份或登录账号");
+    if (!user) {
+      setErrMsg("请先登录账号后再提交");
       return;
     }
     if (!scriptText.trim() || !verdictText.trim()) {
@@ -258,7 +258,7 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
             <h3 className="text-base font-semibold">断网沙箱提交与打榜（Harbor Verifier）</h3>
             <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
               上传您的 <span className="font-mono-code">reproduce.py</span> 与{" "}
-              <span className="font-mono-code">verdict.json</span>，由宿主机三段式零信任沙箱自动复跑并实时结算积分。
+              <span className="font-mono-code">verdict.json</span>，由离线验证沙箱自动复跑并实时结算积分。
             </p>
           </div>
           <button
@@ -310,8 +310,8 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
               {loadingTemplate
                 ? "正在生成基线样本..."
                 : track === "gate_a"
-                  ? "载入 Gate A 参考基线算法（演示用）"
-                  : `填入 ${dossier?.target.toi_id ?? "当前目标"} 示范脚本（演示用）`}
+                  ? "载入 Gate A 参考模板"
+                  : `填入 ${dossier?.target.toi_id ?? "当前目标"} 参考脚本`}
             </span>
           </button>
         </div>

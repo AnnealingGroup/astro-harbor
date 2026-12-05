@@ -160,14 +160,13 @@ export const ModelLeaderboardView: React.FC<ModelLeaderboardViewProps> = ({
     }
   };
 
-  const cliEvalSnippet = `# 1. 克隆含 Harbor v1.0 题包的评测脚本并在本地运行全部 6 道断网容器题
-python scripts/eval_model_harness.py \\
-  --model "Claude Opus 4" \\
-  --harness "Claude Code" \\
-  --mode cmd \\
-  --agent-cmd "docker exec {container} bash -c '...'" \\
-  --api-url ${typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech"}/api/v1 \\
-  --api-key ${apiKey || "<YOUR_API_KEY>"}`;
+  const cliEvalSnippet = `# 1. 使用 astro CLI 登录并在本地预检后带模型与 Harness 标记上榜
+astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech"}/api/v1
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py \\
+  --model "Claude Opus 4" --harness "Claude Code"
+
+# 2. 或直接上传标准化 6 题 Harbor 评测 JSON 报告
+astro benchmark upload ./bench_report.json`;
 
   const handleCopyCli = async () => {
     await navigator.clipboard.writeText(cliEvalSnippet);
@@ -176,8 +175,8 @@ python scripts/eval_model_harness.py \\
   };
 
   const handleUploadSubmit = async () => {
-    if (!apiKey) {
-      setUploadNotice("请先登录账号或获取 API Key 后再上传评测结果");
+    if (!user) {
+      setUploadNotice("请先登录账号后再上传评测结果");
       return;
     }
     if (!uploadModel.trim() || !uploadHarness.trim()) {
@@ -206,7 +205,7 @@ python scripts/eval_model_harness.py \\
         },
         apiKey
       );
-      setUploadNotice("已写入评测榜数据库并刷新榜单");
+      setUploadNotice("已提交评测记录并刷新榜单");
       await fetchBoard(includeBaselines);
     } catch (e: any) {
       setUploadNotice(e.message || "上传失败");
@@ -947,7 +946,7 @@ python scripts/eval_model_harness.py \\
               <div>
                 <h3 className="text-base font-semibold">评测模型与 Agent Harness 并上榜</h3>
                 <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-                  推荐使用 Harbor v1.0 本地断网 Docker 脚本实测 6 题并一键回传，也可直接上传自报遥测结果。
+                  可通过 astro CLI 附带模型与 Harness 标记提交或上传评测报告，也可在此直接提交单题评测结果。
                 </p>
               </div>
               <button

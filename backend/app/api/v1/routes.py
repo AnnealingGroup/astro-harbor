@@ -6,29 +6,39 @@ import asyncio
 import hashlib
 import json
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import PlainTextResponse, StreamingResponse
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.api.v1.deps import create_stream_token, get_current_user, get_stream_user, to_public_user
+from backend.app.api.v1.deps import (
+    clear_session_cookie,
+    create_stream_token,
+    get_current_user,
+    get_stream_user,
+    set_session_cookie,
+    to_public_user,
+)
 from backend.app.config import settings
 from backend.app.db.models import (
     ApiKey,
     CreditLedger,
     ModelEvalRun,
     ObservatorySlot,
+    PasswordRecoveryToken,
     PeerChallenge,
     Submission,
     Task,
     ToiTarget,
     User,
     VerificationRun,
+    WebSession,
     WeeklyBatch,
 )
 from backend.app.db import session as db_session
@@ -41,7 +51,10 @@ from backend.app.schemas.api_dto import (
     LoginRequest,
     ModelEvalBatchUploadRequest,
     ObservatoryCallbackRequest,
+    PasswordChangeRequest,
+    PasswordResetConfirmRequest,
     RegisterRequest,
+    SessionFromKeyRequest,
 )
 from backend.app.services.lttb import lttb_downsample
 from backend.app.services.model_benchmark import (
@@ -50,6 +63,7 @@ from backend.app.services.model_benchmark import (
     aggregate_model_benchmark,
     infer_provider,
 )
+from backend.app.services.rate_limit import client_ip, enforce_rate_limit
 from backend.app.services.seed import hash_api_key, hash_password, verify_password
 from backend.app.services.storage import LocalArtifactStore
 from verifier_engine.grader import evaluate_submission
@@ -86,7 +100,7 @@ async def get_skill_md(request: Request) -> str:
 > **Base URL**: `{base_url}`  
 > **认证方式**: 在请求头携带 `Authorization: Bearer <YOUR_API_KEY>`
 
-## 0. 安装公开 astro CLI（可选）
+## 0. 安装 astro CLI（可选）
 ```bash
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
@@ -129,15 +143,66 @@ astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
 """
 
 
+async def _create_web_session(session: AsyncSession, user_id: int, response: Response) -> str:
+    raw_sess = f"ws_{secrets.token_urlsafe(32)}"
+    session.add(
+        WebSession(
+            user_id=user_id,
+            token_hash=hash_api_key(raw_sess),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=settings.session_ttl_days),
+            is_active=True,
+        )
+    )
+    set_session_cookie(response, raw_sess)
+    return raw_sess
+
+
+async def _mint_recovery_code(session: AsyncSession, user_id: int) -> str:
+    await session.execute(
+        update(PasswordRecoveryToken)
+        .where(PasswordRecoveryToken.user_id == user_id, PasswordRecoveryToken.used == False)  # noqa: E712
+        .values(used=True)
+    )
+    raw_code = f"astro_rec_{secrets.token_urlsafe(16)}"
+    session.add(
+        PasswordRecoveryToken(
+            user_id=user_id,
+            token_hash=hash_api_key(raw_code),
+            expires_at=datetime.now(timezone.utc) + timedelta(days=90),
+            used=False,
+        )
+    )
+    return raw_code
+
+
+@router.get("/auth/config")
+async def auth_config() -> dict[str, Any]:
+    return {
+        "demo_role_switch_enabled": settings.enable_demo_role_switch,
+        "cookie_auth": True,
+    }
+
+
 @router.post("/auth/register")
-async def register_user(body: RegisterRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def register_user(
+    body: RegisterRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    enforce_rate_limit(f"reg:{client_ip(request)}", limit=10, window_sec=60)
     existing = await session.scalar(select(User).where(User.handle == body.handle))
     if existing is not None:
         raise HTTPException(status_code=409, detail="Handle already exists")
-    pw_hash = hash_password(body.password) if body.password else None
+    if body.email:
+        dup_email = await session.scalar(select(User).where(User.email == body.email))
+        if dup_email is not None:
+            raise HTTPException(status_code=409, detail="Email already registered")
+    pw_hash = hash_password(body.password)
     user = User(
         handle=body.handle,
         display_name=body.display_name,
+        email=body.email,
         password_hash=pw_hash,
         role="contestant",
         gate_a_certified=False,
@@ -154,12 +219,21 @@ async def register_user(body: RegisterRequest, session: AsyncSession = Depends(g
             is_active=True,
         )
     )
+    recovery_code = await _mint_recovery_code(session, user.id)
+    await _create_web_session(session, user.id, response)
     await session.commit()
-    return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+    return {"user": to_public_user(user).model_dump(), "api_key": raw_key, "recovery_code": recovery_code}
 
 
 @router.post("/auth/login")
-async def login_user(body: LoginRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def login_user(
+    body: LoginRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    ip = client_ip(request)
+    enforce_rate_limit(f"login:{ip}:{body.handle}", limit=20, window_sec=60)
     user = await session.scalar(select(User).where(User.handle == body.handle))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid handle or password")
@@ -173,8 +247,115 @@ async def login_user(body: LoginRequest, session: AsyncSession = Depends(get_ses
             is_active=True,
         )
     )
+    await _create_web_session(session, user.id, response)
     await session.commit()
     return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+
+
+@router.post("/auth/session-from-key")
+async def create_session_from_key(
+    body: SessionFromKeyRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    enforce_rate_limit(f"sess_key:{client_ip(request)}", limit=20, window_sec=60)
+    key_row = await session.scalar(
+        select(ApiKey).where(ApiKey.key_hash == hash_api_key(body.api_key.strip()), ApiKey.is_active == True)  # noqa: E712
+    )
+    if key_row is None:
+        raise HTTPException(status_code=401, detail="Invalid or revoked API key")
+    user = await session.get(User, key_row.user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="User not found")
+    await _create_web_session(session, user.id, response)
+    await session.commit()
+    return {"user": to_public_user(user).model_dump()}
+
+
+@router.post("/auth/logout")
+async def logout_user(
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, bool]:
+    raw_sess = request.cookies.get(settings.session_cookie_name)
+    if raw_sess:
+        sess_row = await session.scalar(
+            select(WebSession).where(WebSession.token_hash == hash_api_key(raw_sess), WebSession.is_active == True)  # noqa: E712
+        )
+        if sess_row is not None:
+            sess_row.is_active = False
+            await session.commit()
+    clear_session_cookie(response)
+    return {"logged_out": True}
+
+
+@router.post("/auth/password-change")
+async def change_password(
+    body: PasswordChangeRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Current password incorrect")
+    user.password_hash = hash_password(body.new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    await session.execute(
+        update(WebSession)
+        .where(WebSession.user_id == user.id, WebSession.is_active == True)  # noqa: E712
+        .values(is_active=False)
+    )
+    await _create_web_session(session, user.id, response)
+    await session.commit()
+    return {"changed": True}
+
+
+@router.post("/auth/recovery-code")
+async def generate_recovery_code(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, str]:
+    code = await _mint_recovery_code(session, user.id)
+    await session.commit()
+    return {"recovery_code": code}
+
+
+@router.post("/auth/password-reset/confirm")
+async def confirm_password_reset(
+    body: PasswordResetConfirmRequest,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, bool]:
+    enforce_rate_limit(f"pwreset:{client_ip(request)}:{body.handle}", limit=10, window_sec=60)
+    user = await session.scalar(select(User).where(User.handle == body.handle.strip()))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid handle or recovery code")
+    tok = await session.scalar(
+        select(PasswordRecoveryToken).where(
+            PasswordRecoveryToken.user_id == user.id,
+            PasswordRecoveryToken.token_hash == hash_api_key(body.recovery_code.strip()),
+            PasswordRecoveryToken.used == False,  # noqa: E712
+        )
+    )
+    if tok is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired recovery code")
+    exp = tok.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=401, detail="Recovery code expired")
+    tok.used = True
+    user.password_hash = hash_password(body.new_password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    await session.execute(
+        update(WebSession)
+        .where(WebSession.user_id == user.id, WebSession.is_active == True)  # noqa: E712
+        .values(is_active=False)
+    )
+    await session.commit()
+    return {"reset": True}
 
 
 @router.get("/auth/keys")
@@ -246,7 +427,11 @@ async def revoke_api_key(
 
 
 @router.post("/auth/demo-switch")
-async def demo_switch(body: DemoSwitchRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+async def demo_switch(
+    body: DemoSwitchRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
     if not settings.enable_demo_role_switch:
         raise HTTPException(status_code=403, detail="Demo role switch disabled")
     token_map = {
@@ -260,6 +445,8 @@ async def demo_switch(body: DemoSwitchRequest, session: AsyncSession = Depends(g
         raise HTTPException(status_code=404, detail="Demo account not seeded")
     user = await session.get(User, key_row.user_id)
     assert user is not None
+    await _create_web_session(session, user.id, response)
+    await session.commit()
     return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
 
 

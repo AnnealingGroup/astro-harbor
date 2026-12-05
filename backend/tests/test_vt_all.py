@@ -634,3 +634,99 @@ async def test_model_harness_benchmark_api_and_aggregation(tmp_path: Path) -> No
             assert detail["task_id"] == "t1-lamost-spec-0001"
 
 
+@pytest.mark.asyncio
+async def test_prod_auth_cookie_session_rate_limit_and_recovery(tmp_path: Path) -> None:
+    """Verify HttpOnly cookie sessions, logout revocation, recovery-code reset, demo-switch disable, and 429 rate limits."""
+    from backend.app.services.rate_limit import rate_limiter
+
+    rate_limiter.reset()
+    orig_demo_flag = settings.enable_demo_role_switch
+    test_db = tmp_path / "test_prod_auth.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    try:
+        async with lifespan(app):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                # 1. Disable demo-switch -> config reflects false & /auth/demo-switch returns 403
+                settings.enable_demo_role_switch = False
+                cfg = await client.get("/api/v1/auth/config")
+                assert cfg.status_code == 200
+                assert cfg.json()["demo_role_switch_enabled"] is False
+                ds = await client.post("/api/v1/auth/demo-switch", json={"role": "expert"})
+                assert ds.status_code == 403
+
+                # 2. Register sets HttpOnly cookie & mints recovery_code
+                reg = await client.post(
+                    "/api/v1/auth/register",
+                    json={
+                        "handle": "gaia_cookie_user",
+                        "display_name": "Cookie Auth Tester",
+                        "email": "cookie@example.com",
+                        "password": "initial_password_123",
+                        "agent_type": "web",
+                    },
+                )
+                assert reg.status_code == 200
+                rdata = reg.json()
+                assert rdata["recovery_code"].startswith("astro_rec_")
+                set_cookie_hdr = reg.headers.get("set-cookie", "").lower()
+                assert "astro_session=" in set_cookie_hdr and "httponly" in set_cookie_hdr
+
+                # 3. Cookie-only auth works WITHOUT Authorization header
+                me_cookie = await client.get("/api/v1/auth/me")
+                assert me_cookie.status_code == 200
+                assert me_cookie.json()["handle"] == "gaia_cookie_user"
+                keys_cookie = await client.get("/api/v1/auth/keys")
+                assert keys_cookie.status_code == 200
+                assert len(keys_cookie.json()) == 1
+
+                # 4. Logout clears & revokes WebSession -> old cookie fails with 401
+                old_cookie_val = client.cookies.get("astro_session")
+                assert old_cookie_val
+                lo = await client.post("/api/v1/auth/logout")
+                assert lo.status_code == 200
+                client.cookies.set("astro_session", old_cookie_val)
+                revoked_me = await client.get("/api/v1/auth/me")
+                assert revoked_me.status_code == 401
+                client.cookies.clear()
+
+                # 5. Password reset via one-time recovery_code
+                rst = await client.post(
+                    "/api/v1/auth/password-reset/confirm",
+                    json={
+                        "handle": "gaia_cookie_user",
+                        "recovery_code": rdata["recovery_code"],
+                        "new_password": "brand_new_password_456",
+                    },
+                )
+                assert rst.status_code == 200
+                old_login = await client.post(
+                    "/api/v1/auth/login",
+                    json={"handle": "gaia_cookie_user", "password": "initial_password_123"},
+                )
+                assert old_login.status_code == 401
+                new_login = await client.post(
+                    "/api/v1/auth/login",
+                    json={"handle": "gaia_cookie_user", "password": "brand_new_password_456"},
+                )
+                assert new_login.status_code == 200
+
+                # 6. Burst login failures hit 429 sliding-window rate limit with Retry-After
+                hit_429 = False
+                for _ in range(25):
+                    resp = await client.post(
+                        "/api/v1/auth/login",
+                        json={"handle": "gaia_cookie_user", "password": "wrong_pw"},
+                    )
+                    if resp.status_code == 429:
+                        assert "retry-after" in {k.lower() for k in resp.headers.keys()}
+                        hit_429 = True
+                        break
+                assert hit_429 is True
+    finally:
+        settings.enable_demo_role_switch = orig_demo_flag
+        rate_limiter.reset()
+
+
+

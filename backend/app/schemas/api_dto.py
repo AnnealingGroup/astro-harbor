@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class UserPublicDTO(BaseModel):
     id: int
     handle: str
     display_name: str
+    email: str | None = None
     role: str
     gate_a_certified: bool
     public_score: float
@@ -19,16 +20,44 @@ class UserPublicDTO(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    handle: str = Field(..., min_length=2, max_length=48)
+    handle: str = Field(..., min_length=3, max_length=48, pattern=r"^[a-zA-Z0-9_.-]+$")
     display_name: str = Field(..., min_length=2, max_length=96)
-    password: str | None = Field(default=None, min_length=6, max_length=128)
+    email: str | None = Field(default=None, max_length=160)
+    password: str = Field(..., min_length=8, max_length=128)
     agent_type: str = Field(default="cli")
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        cleaned = v.strip().lower()
+        if not cleaned:
+            return None
+        if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+            raise ValueError("Invalid email address format")
+        return cleaned
 
 
 class LoginRequest(BaseModel):
     handle: str = Field(..., min_length=2, max_length=48)
     password: str = Field(..., min_length=1, max_length=128)
     agent_type: str = Field(default="cli")
+
+
+class SessionFromKeyRequest(BaseModel):
+    api_key: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    handle: str = Field(..., min_length=2, max_length=48)
+    recovery_code: str = Field(..., min_length=8, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class ApiKeyCreateRequest(BaseModel):

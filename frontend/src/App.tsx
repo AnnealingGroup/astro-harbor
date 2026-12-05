@@ -37,6 +37,7 @@ export const App: React.FC = () => {
   const [dark, setDark] = useState<boolean>(true);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [apiKey, setApiKey] = useState<string>("");
+  const [demoSwitchEnabled, setDemoSwitchEnabled] = useState<boolean>(false);
   const [funnel, setFunnel] = useState<FunnelOverview | null>(null);
   const [workbenchToi, setWorkbenchToi] = useState<string>("TOI-3793.01");
 
@@ -55,13 +56,10 @@ export const App: React.FC = () => {
     document.documentElement.classList.toggle("dark", dark);
   }, [dark]);
 
-  const applySession = (u: PublicUser, key: string) => {
+  const applySession = (u: PublicUser, key = "") => {
     setUser(u);
-    setApiKey(key);
-    try {
-      localStorage.setItem("astro_harbor_api_key", key);
-    } catch {
-      // ignore storage quota errors
+    if (key) {
+      setApiKey(key);
     }
   };
 
@@ -70,49 +68,54 @@ export const App: React.FC = () => {
       const res = await api.demoSwitch(r);
       applySession(res.user, res.api_key);
     } catch {
-      // ignore during initial boot
+      // ignore when demo role switching is disabled
     }
   };
 
   const refreshCurrentUser = async () => {
-    if (!apiKey) return;
     try {
-      const u = await api.getMe(apiKey);
+      const u = await api.getMe(apiKey || undefined);
       setUser(u);
     } catch {
       // keep existing state on transient error
     }
   };
 
-  const logoutSession = () => {
+  const logoutSession = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore transient logout errors
+    }
     setUser(null);
     setApiKey("");
-    try {
-      localStorage.removeItem("astro_harbor_api_key");
-    } catch {
-      // ignore
-    }
   };
 
   useEffect(() => {
     const bootAuth = async () => {
-      let savedKey = "";
       try {
-        savedKey = localStorage.getItem("astro_harbor_api_key") || "";
+        localStorage.removeItem("astro_harbor_api_key");
       } catch {
-        savedKey = "";
+        // ignore storage access errors
       }
-      if (savedKey) {
-        try {
-          const me = await api.getMe(savedKey);
-          setUser(me);
-          setApiKey(savedKey);
-          return;
-        } catch {
-          // stale/revoked saved key; fall back to default demo contestant
-        }
+      let allowDemo = false;
+      try {
+        const cfg = await api.getAuthConfig();
+        allowDemo = Boolean(cfg.demo_role_switch_enabled);
+        setDemoSwitchEnabled(allowDemo);
+      } catch {
+        setDemoSwitchEnabled(false);
       }
-      await switchRole("contestant");
+      try {
+        const me = await api.getMe();
+        setUser(me);
+        return;
+      } catch {
+        // unauthenticated guest session
+      }
+      if (allowDemo) {
+        await switchRole("contestant");
+      }
     };
     bootAuth();
     api.getFunnel().then(setFunnel).catch(() => {});
@@ -319,6 +322,7 @@ export const App: React.FC = () => {
         open={accountModalOpen}
         user={user}
         apiKey={apiKey}
+        demoSwitchEnabled={demoSwitchEnabled}
         onClose={() => setAccountModalOpen(false)}
         onAuthSuccess={applySession}
         onLogout={logoutSession}
@@ -383,7 +387,7 @@ export const App: React.FC = () => {
               <MarkdownMath
                 content={`### CLI 安装与快速上手
 \`\`\`bash
-# 1. 一键安装官方公开 CLI（无需克隆平台私密代码库，Python >= 3.11）
+# 1. 安装 astro CLI（Python >= 3.11）
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 
 # 2. 登录当前竞赛服务

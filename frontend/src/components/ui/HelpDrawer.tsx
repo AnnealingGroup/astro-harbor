@@ -16,7 +16,7 @@ const DOC_SCORING = `
 
 ## 一、Gate A 通用算法盲测打榜（0–100 客观分）
 
-将通用自动化脚本提交至断网容器后，宿主机可信裁判机 \`Grader B\` 会在 **10 颗匿名盲测星** 上计算连续综合评分 $R_{L1} \\in [0, 1]$：
+将通用自动化脚本提交至离线验证环境后，系统会在 **10 颗匿名盲测星** 上计算连续综合评分 $R_{L1} \\in [0, 1]$：
 
 $$
 R_{L1} = \\Big(0.35\\, F_1 + 0.25\\, S_{\\mathrm{attr}} + 0.20\\, S_{\\mathrm{RV}} + 0.20\\, S_{\\mathrm{trap}}\\Big) \\times \\min\\left(1,\\; \\frac{1 - r_{\\mathrm{inc}}}{0.85}\\right)
@@ -76,10 +76,10 @@ const DOC_CLI = `
 
 > 网页端可直接点击工作台中的 **「上传 / 提交验算」**；如果你需要在终端、Notebook 或让自己的 AI Agent 自动批量参赛，可安装官方 \`astro\` CLI。
 
-### 1. 安装公开 \`astro\` 命令行工具
+### 1. 安装 \`astro\` 命令行工具
 
 \`\`\`bash
-# 从公开 CLI 仓库直接安装（无需访问平台私密后端仓库，要求 Python >= 3.11）
+# 安装 astro CLI（Python >= 3.11）
 pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 \`\`\`
 

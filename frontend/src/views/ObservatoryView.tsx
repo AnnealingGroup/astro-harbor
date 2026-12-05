@@ -22,7 +22,7 @@ export const ObservatoryView: React.FC<{
   }, []);
 
   const handleApprove = async (toiId: string) => {
-    if (!apiKey) return;
+    if (!user) return;
     try {
       await api.approveXinglong(toiId, apiKey);
       setMsg(`已签批 ${toiId} 进入兴隆观测队列`);
@@ -33,7 +33,7 @@ export const ObservatoryView: React.FC<{
   };
 
   const handleSimulateCallback = async (slotId: string, toiId: string) => {
-    if (!apiKey) return;
+    if (!user) return;
     try {
       const res = await api.callbackXinglong(
         { slot_id: slotId, confirmed_planet: true, measured_rv_k_kms: 0.12, notes: "兴隆 2.16m 实测 RV 摆动低于 0.2 km/s，支持行星候选。" },
@@ -64,7 +64,7 @@ export const ObservatoryView: React.FC<{
           </div>
           {user?.role !== "expert" && (
             <span className="rounded-full px-3 py-1 text-xs" style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-muted)" }}>
-              切换顶部角色为“台里专家”可演示一键签批与实测回传
+              需认证观测站专家权限审批窗口并回传实测结果
             </span>
           )}
         </div>

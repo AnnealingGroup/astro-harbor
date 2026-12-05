@@ -26,6 +26,8 @@ async def init_db() -> None:
         await conn.run_sync(Base.metadata.create_all)
         for stmt in (
             "ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)",
+            "ALTER TABLE users ADD COLUMN email VARCHAR(160)",
+            "ALTER TABLE users ADD COLUMN password_changed_at DATETIME",
             "ALTER TABLE api_keys ADD COLUMN is_active BOOLEAN DEFAULT 1",
             "ALTER TABLE submissions ADD COLUMN model_name VARCHAR(96)",
             "ALTER TABLE submissions ADD COLUMN agent_harness VARCHAR(96)",

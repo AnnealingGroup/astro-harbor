@@ -21,7 +21,17 @@ class Settings(BaseSettings):
     prefer_docker_sandbox: bool = True
     enable_demo_role_switch: bool = True
     stream_token_secret: str = "astro-harbor-dev-stream-secret-change-in-prod"
+    session_secret: str = "astro-harbor-dev-session-secret-change-in-prod"
+    session_cookie_name: str = "astro_session"
+    session_ttl_days: int = 14
+    cookie_secure: bool = False
+    cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,https://astro.deltae.tech"
+    rate_limit_enabled: bool = True
     max_upload_bytes: int = 10 * 1024 * 1024
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
 
 settings = Settings()

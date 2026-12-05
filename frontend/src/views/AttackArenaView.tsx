@@ -51,7 +51,10 @@ export const AttackArenaView: React.FC<{
   }, []);
 
   const handleSubmitChallenge = async () => {
-    if (!selectedCandidate || !apiKey) return;
+    if (!selectedCandidate || !user) {
+      setErrMsg("请先登录账号后再发起猎假挑战");
+      return;
+    }
     setBusy(true);
     setErrMsg("");
     setResultMsg(null);
@@ -88,7 +91,7 @@ export const AttackArenaView: React.FC<{
   };
 
   const handlePromoteRule = async (chId: number) => {
-    if (!apiKey) return;
+    if (!user) return;
     try {
       await api.promoteRule(chId, apiKey);
       load();
@@ -268,7 +271,7 @@ export const AttackArenaView: React.FC<{
 
                 <div className="flex items-center justify-between pt-1">
                   <span style={{ color: "var(--ink-muted)" }}>
-                    {user?.role === "contestant" || user?.role === "skeptic" ? "提示：可尝试直接用 TOI-4108.01 演示邻星打假翻盘" : "专家角色可用于演示“规则沉淀”"}
+                    {user?.role === "expert" || user?.role === "admin" ? "当前为认证专家账号，支持将成立反例沉淀为全局验证规则" : "提交确定性反证凭证后将由沙箱自动核验裁决"}
                   </span>
                   <button
                     type="button"

@@ -2,6 +2,7 @@ export interface PublicUser {
   id: number;
   handle: string;
   display_name: string;
+  email?: string | null;
   role: string;
   gate_a_certified: boolean;
   public_score: number;
@@ -233,7 +234,11 @@ async function reqJson<T>(path: string, init?: RequestInit, apiKey?: string): Pr
   if (apiKey) {
     headers.set("Authorization", `Bearer ${apiKey}`);
   }
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: "include",
+    headers,
+  });
   if (!res.ok) {
     const errText = await res.text();
     throw new Error(errText || `HTTP ${res.status}`);
@@ -242,14 +247,15 @@ async function reqJson<T>(path: string, init?: RequestInit, apiKey?: string): Pr
 }
 
 export const api = {
+  getAuthConfig: () => reqJson<{ demo_role_switch_enabled: boolean; cookie_auth: boolean }>("/auth/config"),
   demoSwitch: (role: "contestant" | "skeptic" | "expert") =>
     reqJson<{ user: PublicUser; api_key: string }>("/auth/demo-switch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role }),
     }),
-  register: (payload: { handle: string; display_name: string; password: string; agent_type?: string }) =>
-    reqJson<{ user: PublicUser; api_key: string }>("/auth/register", {
+  register: (payload: { handle: string; display_name: string; email?: string; password: string; agent_type?: string }) =>
+    reqJson<{ user: PublicUser; api_key: string; recovery_code?: string }>("/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ agent_type: "web", ...payload }),
@@ -260,9 +266,34 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ agent_type: "web", ...payload }),
     }),
-  getMe: (apiKey: string) => reqJson<PublicUser>("/auth/me", undefined, apiKey),
-  listKeys: (apiKey: string) => reqJson<ApiKeyMeta[]>("/auth/keys", undefined, apiKey),
-  createKey: (agentType: string, apiKey: string) =>
+  sessionFromKey: (apiKey: string) =>
+    reqJson<{ user: PublicUser }>("/auth/session-from-key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: apiKey }),
+    }),
+  logout: () => reqJson<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  changePassword: (current_password: string, new_password: string, apiKey?: string) =>
+    reqJson<{ changed: boolean }>(
+      "/auth/password-change",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password, new_password }),
+      },
+      apiKey
+    ),
+  generateRecoveryCode: (apiKey?: string) =>
+    reqJson<{ recovery_code: string }>("/auth/recovery-code", { method: "POST" }, apiKey),
+  confirmPasswordReset: (handle: string, recovery_code: string, new_password: string) =>
+    reqJson<{ reset: boolean }>("/auth/password-reset/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle, recovery_code, new_password }),
+    }),
+  getMe: (apiKey?: string) => reqJson<PublicUser>("/auth/me", undefined, apiKey),
+  listKeys: (apiKey?: string) => reqJson<ApiKeyMeta[]>("/auth/keys", undefined, apiKey),
+  createKey: (agentType: string, apiKey?: string) =>
     reqJson<ApiKeyMeta>(
       "/auth/keys",
       {
@@ -272,7 +303,7 @@ export const api = {
       },
       apiKey
     ),
-  revokeKey: (keyId: number, apiKey: string) =>
+  revokeKey: (keyId: number, apiKey?: string) =>
     reqJson<{ id: number; is_active: boolean }>(`/auth/keys/${keyId}`, { method: "DELETE" }, apiKey),
   getSkillMd: async () => {
     const res = await fetch(`${API_BASE}/skill.md`);
@@ -285,7 +316,7 @@ export const api = {
     reqJson<{ toi_id: string; obsid: string; points: [number, number][] }>(
       `/targets/${encodeURIComponent(toiId)}/lamost/${encodeURIComponent(obsid)}`
     ),
-  claimBatch: (batchId: number, toiIds: string[] | null, track: string, apiKey: string) =>
+  claimBatch: (batchId: number, toiIds: string[] | null, track: string, apiKey?: string) =>
     reqJson<any>(
       `/batches/${batchId}/claim`,
       {
@@ -299,7 +330,7 @@ export const api = {
     track: "gate_a" | "gate_b",
     verdictObj: unknown,
     scriptText: string,
-    apiKey: string,
+    apiKey?: string,
     meta?: { modelName?: string; agentHarness?: string }
   ) => {
     const fd = new FormData();
@@ -323,11 +354,16 @@ export const api = {
   getStarterKit: () => reqJson<{ task_id: string; script: string; public_verdict: unknown }>("/tasks/gaia-toi-vetting-v1/starter-kit"),
   streamSubmission: async (
     submissionId: number,
-    apiKey: string,
+    apiKey: string | undefined,
     onEvent: (evt: StreamSubmissionEvent) => void
   ) => {
+    const headers: Record<string, string> = {};
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
     const res = await fetch(`${API_BASE}/submissions/${submissionId}/stream`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+      credentials: "include",
+      headers,
     });
     if (!res.ok || !res.body) {
       throw new Error(`Stream error HTTP ${res.status}`);
@@ -355,7 +391,7 @@ export const api = {
   getChallenges: () => reqJson<{ candidates: any[]; challenges: any[] }>("/challenges/open"),
   submitChallenge: (
     payload: { target_submission_id: number; toi_id: string; cert_type: string; reason: string; params: Record<string, any> },
-    apiKey: string
+    apiKey?: string
   ) =>
     reqJson<any>(
       "/challenges",
@@ -366,12 +402,12 @@ export const api = {
       },
       apiKey
     ),
-  promoteRule: (challengeId: number, apiKey: string) =>
+  promoteRule: (challengeId: number, apiKey?: string) =>
     reqJson<any>(`/challenges/${challengeId}/promote-rule`, { method: "POST" }, apiKey),
   getXinglongWindows: () => reqJson<{ observatory: string; unique_stars: number; total_windows: number; slots: any[] }>("/observatory/xinglong/windows"),
-  approveXinglong: (toiId: string, apiKey: string) =>
+  approveXinglong: (toiId: string, apiKey?: string) =>
     reqJson<any>(`/observatory/approve/${encodeURIComponent(toiId)}`, { method: "POST" }, apiKey),
-  callbackXinglong: (payload: { slot_id: string; confirmed_planet: boolean; measured_rv_k_kms: number; notes: string }, apiKey: string) =>
+  callbackXinglong: (payload: { slot_id: string; confirmed_planet: boolean; measured_rv_k_kms: number; notes: string }, apiKey?: string) =>
     reqJson<any>(
       "/observatory/callback",
       {
@@ -404,7 +440,7 @@ export const api = {
         script_snippet?: string;
       }[];
     },
-    apiKey: string
+    apiKey?: string
   ) =>
     reqJson<{ created_ids: number[]; count: number }>(
       "/model-benchmark/runs",

@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from "react";
 import { api, ApiKeyMeta, PublicUser } from "../../api/client";
 import { IconCheck, IconCopy, IconShieldCheck, IconUser, IconX } from "../icons/Icons";
+import { CodeCopyButton } from "./CodeCopyButton";
 
 interface AccountModalProps {
   open: boolean;
   user: PublicUser | null;
   apiKey: string;
+  demoSwitchEnabled: boolean;
   onClose: () => void;
   onAuthSuccess: (user: PublicUser, apiKey: string) => void;
-  onLogout: () => void;
+  onLogout: () => Promise<void> | void;
   onSwitchDemo: (role: "contestant" | "skeptic" | "expert") => Promise<void>;
 }
 
@@ -16,30 +18,38 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   open,
   user,
   apiKey,
+  demoSwitchEnabled,
   onClose,
   onAuthSuccess,
   onLogout,
   onSwitchDemo,
 }) => {
   const [tab, setTab] = useState<"session" | "auth">(user ? "session" : "auth");
-  const [authMode, setAuthMode] = useState<"login" | "register" | "token">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register" | "token" | "reset">("login");
 
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [tokenInput, setTokenInput] = useState("");
+  const [recoveryCodeInput, setRecoveryCodeInput] = useState("");
+  const [newPasswordInput, setNewPasswordInput] = useState("");
+
+  const [securityOpen, setSecurityOpen] = useState(false);
+  const [curPassword, setCurPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
 
   const [keys, setKeys] = useState<ApiKeyMeta[]>([]);
   const [freshKey, setFreshKey] = useState<string>("");
+  const [freshRecoveryCode, setFreshRecoveryCode] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState("");
   const [okMsg, setOkMsg] = useState("");
 
-  const loadKeys = async (k: string) => {
-    if (!k) return;
+  const loadKeys = async (k?: string) => {
     try {
-      const list = await api.listKeys(k);
+      const list = await api.listKeys(k || undefined);
       setKeys(list);
     } catch {
       // ignore if unauthenticated
@@ -51,7 +61,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       setErrMsg("");
       setOkMsg("");
       setTab(user ? "session" : "auth");
-      if (apiKey) loadKeys(apiKey);
+      if (user) loadKeys(apiKey || undefined);
     }
   }, [open, user, apiKey]);
 
@@ -75,6 +85,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       const res = await api.login({ handle: handle.trim(), password, agent_type: "web" });
       onAuthSuccess(res.user, res.api_key);
       setFreshKey(res.api_key);
+      setFreshRecoveryCode("");
       setTab("session");
       setOkMsg(`欢迎回来，${res.user.display_name}`);
     } catch (err: any) {
@@ -93,15 +104,17 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       const res = await api.register({
         handle: handle.trim(),
         display_name: displayName.trim() || handle.trim(),
+        email: email.trim() || undefined,
         password,
         agent_type: "web",
       });
       onAuthSuccess(res.user, res.api_key);
       setFreshKey(res.api_key);
+      setFreshRecoveryCode(res.recovery_code || "");
       setTab("session");
-      setOkMsg(`注册成功！已为您签发 Web + CLI 通用 API Key`);
+      setOkMsg("注册成功！已为您签发网页会话、CLI API Key 与一次性恢复码（请妥善保存）");
     } catch (err: any) {
-      setErrMsg(err.message || "注册失败，请换一个账号 ID");
+      setErrMsg(err.message || "注册失败，请检查账号 ID 或邮箱是否已被使用");
     } finally {
       setBusy(false);
     }
@@ -114,11 +127,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     setOkMsg("");
     try {
       const tok = tokenInput.trim();
-      const u = await api.getMe(tok);
-      onAuthSuccess(u, tok);
+      const res = await api.sessionFromKey(tok);
+      onAuthSuccess(res.user, tok);
       setFreshKey("");
+      setFreshRecoveryCode("");
       setTab("session");
-      setOkMsg(`API Key 验证通过，已连接 ${u.display_name}`);
+      setOkMsg(`API Key 验证通过，已建立安全会话（${res.user.display_name}）`);
     } catch (err: any) {
       setErrMsg(err.message || "API Key 无效或已吊销");
     } finally {
@@ -126,14 +140,64 @@ export const AccountModal: React.FC<AccountModalProps> = ({
     }
   };
 
-  const handleCreateKey = async () => {
-    if (!apiKey) return;
+  const handleResetConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrMsg("");
+    setOkMsg("");
+    try {
+      await api.confirmPasswordReset(handle.trim(), recoveryCodeInput.trim(), newPasswordInput);
+      setOkMsg("密码已重置，请使用新密码登录");
+      setAuthMode("login");
+      setRecoveryCodeInput("");
+      setNewPasswordInput("");
+    } catch (err: any) {
+      setErrMsg(err.message || "恢复码无效或已过期");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErrMsg("");
+    setOkMsg("");
+    try {
+      await api.changePassword(curPassword, nextPassword, apiKey || undefined);
+      setCurPassword("");
+      setNextPassword("");
+      setOkMsg("登录密码已更新，其余旧设备会话已自动失效");
+    } catch (err: any) {
+      setErrMsg(err.message || "原密码不正确");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGenerateRecoveryCode = async () => {
+    if (!user) return;
     setBusy(true);
     setErrMsg("");
     try {
-      const res = await api.createKey("cli", apiKey);
+      const res = await api.generateRecoveryCode(apiKey || undefined);
+      setFreshRecoveryCode(res.recovery_code);
+      setOkMsg("已签发新的一次性账号恢复码（旧恢复码自动作废）");
+    } catch (err: any) {
+      setErrMsg(err.message || "签发恢复码失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateKey = async () => {
+    if (!user) return;
+    setBusy(true);
+    setErrMsg("");
+    try {
+      const res = await api.createKey("cli", apiKey || undefined);
       if (res.api_key) setFreshKey(res.api_key);
-      await loadKeys(apiKey);
+      await loadKeys(apiKey || undefined);
       setOkMsg("已生成新 API Key，可用于 `astro login --token` 或 AI Agent");
     } catch (err: any) {
       setErrMsg(err.message || "创建失败");
@@ -143,11 +207,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   };
 
   const handleRevokeKey = async (id: number) => {
-    if (!apiKey) return;
+    if (!user) return;
     setErrMsg("");
     try {
-      await api.revokeKey(id, apiKey);
-      await loadKeys(apiKey);
+      await api.revokeKey(id, apiKey || undefined);
+      await loadKeys(apiKey || undefined);
     } catch (err: any) {
       setErrMsg(err.message || "无法吊销最后一个有效 Key");
     }
@@ -213,7 +277,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               boxShadow: tab === "auth" ? "var(--shadow-soft)" : "none",
             }}
           >
-            登录 / 注册新账号
+            登录 / 注册 / 重置
           </button>
         </div>
 
@@ -240,6 +304,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     <span className="font-mono-code text-[11px]" style={{ color: "var(--ink-muted)" }}>
                       @{user.handle}
                     </span>
+                    {user.email && (
+                      <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        · {user.email}
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 tabular-nums" style={{ color: "var(--ink-secondary)" }}>
                     <span
@@ -258,8 +327,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    onLogout();
+                  onClick={async () => {
+                    await onLogout();
+                    setFreshKey("");
+                    setFreshRecoveryCode("");
                     setTab("auth");
                   }}
                   className="interactive-btn rounded-full px-3 py-1.5 text-[11px] font-medium"
@@ -269,10 +340,20 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </button>
               </div>
 
+              {freshRecoveryCode && (
+                <div className="surface-panel flex items-center justify-between gap-3 p-3.5 text-[11px]" style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}>
+                  <div>
+                    <div className="font-semibold">一次性账号恢复码（仅展示一次，用于忘记密码时重置）：</div>
+                    <code className="font-mono-code mt-0.5 block select-all font-semibold">{freshRecoveryCode}</code>
+                  </div>
+                  <CodeCopyButton text={freshRecoveryCode} label="复制恢复码" />
+                </div>
+              )}
+
               {/* Direct CLI sync snippet */}
               <div className="surface-panel space-y-2 p-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold">一键绑定本地 astro CLI（与网页共用同一积分）</span>
+                  <span className="font-semibold">绑定本地 astro CLI（与网页共用同一积分）</span>
                   <button
                     type="button"
                     onClick={copyCli}
@@ -307,8 +388,11 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                 </div>
 
                 {freshKey && (
-                  <div className="rounded-xl p-2.5 text-[11px]" style={{ backgroundColor: "var(--info-soft)", color: "var(--info)" }}>
-                    最新签发明文 Key（请妥善保存）：<code className="font-mono-code select-all font-semibold">{freshKey}</code>
+                  <div className="flex items-center justify-between gap-2 rounded-xl p-2.5 text-[11px]" style={{ backgroundColor: "var(--info-soft)", color: "var(--info)" }}>
+                    <div>
+                      最新签发明文 Key（请妥善保存）：<code className="font-mono-code select-all font-semibold">{freshKey}</code>
+                    </div>
+                    <CodeCopyButton text={freshKey} label="复制 API Key" />
                   </div>
                 )}
 
@@ -342,19 +426,77 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Password change & recovery code */}
+              <div className="surface-panel space-y-2.5 p-4">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">密码与账号恢复设置</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleGenerateRecoveryCode}
+                      className="interactive-btn rounded-full px-2.5 py-1 text-[11px]"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-secondary)" }}
+                    >
+                      签发新恢复码
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSecurityOpen((v) => !v)}
+                      className="interactive-btn rounded-full px-2.5 py-1 text-[11px]"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--accent-strong)" }}
+                    >
+                      {securityOpen ? "收起改密" : "修改密码"}
+                    </button>
+                  </div>
+                </div>
+                {securityOpen && (
+                  <form onSubmit={handleChangePassword} className="grid gap-2.5 pt-1 sm:grid-cols-2">
+                    <input
+                      type="password"
+                      required
+                      value={curPassword}
+                      onChange={(e) => setCurPassword(e.target.value)}
+                      placeholder="当前密码"
+                      className="rounded-xl px-3 py-1.5 text-xs outline-none"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                    />
+                    <input
+                      type="password"
+                      required
+                      minLength={8}
+                      value={nextPassword}
+                      onChange={(e) => setNextPassword(e.target.value)}
+                      placeholder="新密码（至少 8 位）"
+                      className="rounded-xl px-3 py-1.5 text-xs outline-none"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                    />
+                    <button
+                      type="submit"
+                      disabled={busy}
+                      className="interactive-btn rounded-full py-1.5 text-xs font-medium sm:col-span-2"
+                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+                    >
+                      更新密码并失效旧会话
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           ) : (
             <div className="surface-panel p-5 text-center text-xs" style={{ color: "var(--ink-muted)" }}>
-              当前未登录真实账号，请切换到「登录 / 注册新账号」或选用演示身份。
+              当前未登录，请切换到「登录 / 注册 / 重置」标签页。
             </div>
           )
         ) : (
           <div className="space-y-4 text-xs">
-            <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
+            <div className="inline-flex flex-wrap rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
               {[
                 { id: "login" as const, label: "账号密码登录" },
                 { id: "register" as const, label: "注册新账号" },
                 { id: "token" as const, label: "API Key 登录" },
+                { id: "reset" as const, label: "恢复码重置密码" },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -384,7 +526,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     required
                     value={handle}
                     onChange={(e) => setHandle(e.target.value)}
-                    placeholder="如 demo_explorer 或你注册的 handle"
+                    placeholder="输入账号 ID（Handle）"
                     className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
                     style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
                   />
@@ -398,7 +540,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="演示账号统一默认密码 demo1234"
+                    placeholder="输入登录密码"
                     className="w-full rounded-xl px-3 py-2 text-xs outline-none"
                     style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
                   />
@@ -409,7 +551,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="interactive-btn w-full rounded-full py-2 text-xs font-medium"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                 >
-                  {busy ? "验证登录中..." : "登录并自动同步 CLI 凭证"}
+                  {busy ? "验证登录中..." : "登录并建立安全会话"}
                 </button>
               </form>
             )}
@@ -418,12 +560,12 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <form onSubmit={handleRegister} className="surface-panel space-y-3 p-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label htmlFor="auth-reg-handle" className="block space-y-1">
-                    <span style={{ color: "var(--ink-secondary)" }}>账号 ID（英数字，唯一）</span>
+                    <span style={{ color: "var(--ink-secondary)" }}>账号 ID（3–48 位字母/数字/._-）</span>
                     <input
                       id="auth-reg-handle"
                       name="reg_handle"
                       required
-                      minLength={2}
+                      minLength={3}
                       value={handle}
                       onChange={(e) => setHandle(e.target.value)}
                       placeholder="如 alice_astro"
@@ -445,27 +587,42 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     />
                   </label>
                 </div>
-                <label htmlFor="auth-reg-pw" className="block space-y-1">
-                  <span style={{ color: "var(--ink-secondary)" }}>设置密码（至少 6 位）</span>
-                  <input
-                    id="auth-reg-pw"
-                    name="reg_password"
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-xl px-3 py-2 text-xs outline-none"
-                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                  />
-                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label htmlFor="auth-reg-email" className="block space-y-1">
+                    <span style={{ color: "var(--ink-secondary)" }}>联系邮箱（选填）</span>
+                    <input
+                      id="auth-reg-email"
+                      name="reg_email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                    />
+                  </label>
+                  <label htmlFor="auth-reg-pw" className="block space-y-1">
+                    <span style={{ color: "var(--ink-secondary)" }}>设置密码（至少 8 位）</span>
+                    <input
+                      id="auth-reg-pw"
+                      name="reg_password"
+                      type="password"
+                      required
+                      minLength={8}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                    />
+                  </label>
+                </div>
                 <button
                   type="submit"
                   disabled={busy}
                   className="interactive-btn w-full rounded-full py-2 text-xs font-medium"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                 >
-                  {busy ? "创建账号中..." : "立即注册并领取 500 初始积分 + API Key"}
+                  {busy ? "创建账号中..." : "立即注册并领取 500 初始积分 + 恢复码"}
                 </button>
               </form>
             )}
@@ -491,38 +648,90 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   className="interactive-btn w-full rounded-full py-2 text-xs font-medium"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                 >
-                  {busy ? "校验 Token 中..." : "用 API Key 登录"}
+                  {busy ? "校验 Token 中..." : "验证并建立安全会话"}
                 </button>
               </form>
             )}
 
-            {/* Quick demo experience switcher */}
-            <div className="surface-panel space-y-2 p-3.5">
-              <div className="text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
-                免注册演示体验角色（一键切换体验提交、跨人打假与专家签批）：
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { role: "contestant" as const, label: "参赛者（林栖 + AI）" },
-                  { role: "skeptic" as const, label: "猎假侦探（沈星）" },
-                  { role: "expert" as const, label: "台里专家（兴隆站）" },
-                ].map((d) => (
-                  <button
-                    key={d.role}
-                    type="button"
-                    onClick={async () => {
-                      await onSwitchDemo(d.role);
-                      setFreshKey("");
-                      setTab("session");
-                    }}
-                    className="interactive-btn rounded-full px-3 py-1 text-[11px] font-medium"
+            {authMode === "reset" && (
+              <form onSubmit={handleResetConfirm} className="surface-panel space-y-3 p-4">
+                <label htmlFor="auth-reset-handle" className="block space-y-1">
+                  <span style={{ color: "var(--ink-secondary)" }}>账号 ID（Handle）</span>
+                  <input
+                    id="auth-reset-handle"
+                    required
+                    value={handle}
+                    onChange={(e) => setHandle(e.target.value)}
+                    placeholder="输入需要重置的账号 ID"
+                    className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
                     style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-                  >
-                    {d.label}
-                  </button>
-                ))}
+                  />
+                </label>
+                <label htmlFor="auth-reset-code" className="block space-y-1">
+                  <span style={{ color: "var(--ink-secondary)" }}>一次性恢复码</span>
+                  <input
+                    id="auth-reset-code"
+                    required
+                    value={recoveryCodeInput}
+                    onChange={(e) => setRecoveryCodeInput(e.target.value)}
+                    placeholder="astro_rec_..."
+                    className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
+                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                  />
+                </label>
+                <label htmlFor="auth-reset-pw" className="block space-y-1">
+                  <span style={{ color: "var(--ink-secondary)" }}>设置新密码（至少 8 位）</span>
+                  <input
+                    id="auth-reset-pw"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                    style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="interactive-btn w-full rounded-full py-2 text-xs font-medium"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+                >
+                  {busy ? "重置密码中..." : "确认重置密码"}
+                </button>
+              </form>
+            )}
+
+            {/* Quick demo experience switcher — rendered only when server allows */}
+            {demoSwitchEnabled && (
+              <div className="surface-panel space-y-2 p-3.5">
+                <div className="text-[11px] font-medium" style={{ color: "var(--ink-muted)" }}>
+                  快速体验身份切换（仅测试环境开启）：
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { role: "contestant" as const, label: "参赛者" },
+                    { role: "skeptic" as const, label: "猎假侦探" },
+                    { role: "expert" as const, label: "观测站专家" },
+                  ].map((d) => (
+                    <button
+                      key={d.role}
+                      type="button"
+                      onClick={async () => {
+                        await onSwitchDemo(d.role);
+                        setFreshKey("");
+                        setTab("session");
+                      }}
+                      className="interactive-btn rounded-full px-3 py-1 text-[11px] font-medium"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         )}
       </div>
