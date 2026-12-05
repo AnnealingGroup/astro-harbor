@@ -389,11 +389,12 @@ pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
 # 2. 登录当前竞赛服务
 astro login --token <YOUR_API_KEY> --api-url ${window.location.origin}/api/v1
 
-# 3. 领包、本地校验与提交打榜（支持 gate_a / gate_b）
+# 3. 领包、本地校验与提交打榜（支持 gate_a / gate_b 与模型标签）
 astro batch list
 astro batch claim 1 --track gate_b --toi TOI-3793.01 --out ./work
 astro verify --verdict ./work/verdict.json --script ./work/reproduce.py
-astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py
+astro submit --track gate_a --verdict ./work/verdict.json --script ./work/reproduce.py --model "Claude Opus 4" --harness "Claude Code"
+astro benchmark board
 \`\`\``}
               />
             </div>

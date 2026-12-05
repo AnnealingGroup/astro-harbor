@@ -15,7 +15,8 @@ const CERT_LABEL: Record<string, string> = {
   CERT_NEIGHBOR_BLEND: "邻星串光稀释反证",
   CERT_LOW_SNR_SPECTRUM: "低信噪比坏谱剔除",
   CERT_GAIA_NSS_MISMATCH: "Gaia 非单星轨道冲突",
-  CERT_REPRO_DRIFT: "跨队复跑偏移翻转",
+  CERT_REPRO_DRIFT: "跨队复跑离群点偏移翻转",
+  CERT_FALSE_REJECTION: "误拒候选平反",
 };
 
 export const AttackArenaView: React.FC<{
@@ -28,6 +29,8 @@ export const AttackArenaView: React.FC<{
   const [certType, setCertType] = useState("CERT_NEIGHBOR_BLEND");
   const [neighborId, setNeighborId] = useState("9567890123456789999");
   const [obsid, setObsid] = useState("");
+  const [outlierObsid, setOutlierObsid] = useState("");
+  const [outlierEpochIndex, setOutlierEpochIndex] = useState("0");
   const [reason, setReason] = useState("Gaia DR4 星表显示 4.2 角秒内存在亮邻星（ΔG=1.1），流量稀释足以产生 6500 ppm 的伪凌星信号。");
   const [resultMsg, setResultMsg] = useState<any | null>(null);
   const [errMsg, setErrMsg] = useState("");
@@ -60,7 +63,9 @@ export const AttackArenaView: React.FC<{
           : certType === "CERT_LOW_SNR_SPECTRUM"
             ? { obsid }
             : certType === "CERT_REPRO_DRIFT"
-              ? { rv_drift_kms: 6.5, flipped_verdict: "FP_EB" }
+              ? outlierObsid.trim()
+                ? { outlier_obsid: outlierObsid.trim() }
+                : { outlier_epoch_index: Number(outlierEpochIndex || 0) }
               : {};
       const res = await api.submitChallenge(
         {
@@ -102,7 +107,7 @@ export const AttackArenaView: React.FC<{
             <span>跨队复跑与负和猎假擂台（Peer Attack Arena）</span>
           </div>
           <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-            提交候选需质押 100 积分；挑战需质押 50 积分并提交四类确定性物理反证凭证。反证成立时挑战者净赚 +80 积分（双账号总和净亏 20，彻底杜绝小号互刷）。
+            提交候选需质押 100 积分；挑战需质押 50 积分并提交五类确定性物理反证凭证（含误拒候选平反）。反证成立时挑战者净赚 +80 积分（双账号总和净亏 20，彻底杜绝小号互刷）。
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
@@ -177,7 +182,8 @@ export const AttackArenaView: React.FC<{
                       { value: "CERT_NEIGHBOR_BLEND", label: "邻星串光稀释反证" },
                       { value: "CERT_LOW_SNR_SPECTRUM", label: "低信噪比坏谱剔除" },
                       { value: "CERT_GAIA_NSS_MISMATCH", label: "Gaia 非单星轨道冲突" },
-                      { value: "CERT_REPRO_DRIFT", label: "跨队复跑偏移翻转" },
+                      { value: "CERT_REPRO_DRIFT", label: "跨队复跑离群点偏移翻转" },
+                      { value: "CERT_FALSE_REJECTION", label: "误拒候选平反" },
                     ]}
                   />
                 </div>
@@ -209,6 +215,42 @@ export const AttackArenaView: React.FC<{
                       style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
                     />
                   </label>
+                )}
+
+                {certType === "CERT_REPRO_DRIFT" && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label htmlFor="challenge-outlier-obsid" className="block space-y-1">
+                      <span style={{ color: "var(--ink-secondary)" }}>LAMOST 离群 OBSID（选填，优先按光谱核验）</span>
+                      <input
+                        id="challenge-outlier-obsid"
+                        name="outlier_obsid"
+                        value={outlierObsid}
+                        onChange={(e) => setOutlierObsid(e.target.value)}
+                        placeholder="留空则按 Gaia 历元下标重算"
+                        className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
+                        style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                      />
+                    </label>
+                    <label htmlFor="challenge-outlier-epoch" className="block space-y-1">
+                      <span style={{ color: "var(--ink-secondary)" }}>Gaia RV 离群历元下标（从 0 起）</span>
+                      <input
+                        id="challenge-outlier-epoch"
+                        name="outlier_epoch_index"
+                        type="number"
+                        min={0}
+                        value={outlierEpochIndex}
+                        onChange={(e) => setOutlierEpochIndex(e.target.value)}
+                        className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
+                        style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {certType === "CERT_FALSE_REJECTION" && (
+                  <div className="rounded-xl px-3 py-2 text-[11px]" style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-secondary)" }}>
+                    沙箱将自动核验目标是否同时满足：Gaia RV 摆幅 K &lt; 1.5 km/s、<code>nss_solution_type = NONE</code> 且 10 角秒内无强稀释亮邻星，无需额外参数。
+                  </div>
                 )}
 
                 <label htmlFor="challenge-reason" className="block space-y-1">
