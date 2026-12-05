@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/api/client.ts","./src/components/charts/astrocharts.tsx","./src/components/icons/icons.tsx","./src/components/ui/controls.tsx","./src/views/attackarenaview.tsx","./src/views/observatoryview.tsx","./src/views/overviewview.tsx","./src/views/workbenchview.tsx"],"version":"5.9.3"}

@@ -1,0 +1,373 @@
+"""Comprehensive 11-gate red-team & integration test suite (VT-01..VT-11)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from backend.app.config import settings
+from backend.app.main import app, lifespan
+from data_registry.build_demo_dataset import build_dataset, companion_min_mass_msun
+from verifier_engine.grader import evaluate_submission
+from verifier_engine.peer_attack import SUBMIT_STAKE, CHALLENGE_STAKE, CHALLENGE_UPHELD_BOUNTY
+from verifier_engine.schemas import SubmissionTrack
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATASET_DIR = REPO_ROOT / "data_registry" / "gaia-toi-vetting-v1"
+ORACLE_SCRIPT = REPO_ROOT / "tasks" / "gaia-toi-vetting-v1" / "solution" / "oracle_reproduce.py"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ensure_dataset() -> Path:
+    if not (DATASET_DIR / "manifest.yaml").exists():
+        build_dataset(DATASET_DIR.parent, seed=42)
+    return DATASET_DIR
+
+
+def _run_oracle_public(tmp_dir: Path) -> bytes:
+    out_dir = tmp_dir / "oracle_out"
+    subprocess.run(
+        [sys.executable, str(ORACLE_SCRIPT), "--input-dir", str(DATASET_DIR / "public"), "--output-dir", str(out_dir)],
+        check=True,
+    )
+    return (out_dir / "verdict.json").read_bytes()
+
+
+def test_vt01_oracle_passes_gate_a_and_b(tmp_path: Path) -> None:
+    """VT-01: Oracle passes L0+L1 (>= 0.90) and Gate B on TOI-3793.01."""
+    verdict_bytes = _run_oracle_public(tmp_path)
+    report_a = evaluate_submission(
+        verdict_json_bytes=verdict_bytes,
+        script_path=ORACLE_SCRIPT,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert report_a.passed is True
+    assert report_a.reward >= 0.90
+    assert report_a.metrics["l0_repro_consistency"] == 1.0
+    assert report_a.metrics["l2_source_probe_pass"] == 1.0
+
+    # Gate B single-star TOI-3793.01 case check
+    v_obj = json.loads(verdict_bytes.decode("utf-8"))
+    toi_3793 = next(i for i in v_obj["items"] if i["target_id"] == "TOI-3793.01")
+    assert toi_3793["verdict"] == "FP_EB"
+    assert toi_3793["gaia_dr4_source_id"] == "4660123456789012345"
+    assert toi_3793["measurements"]["gaia_rv_n_epochs"] == 17
+    assert toi_3793["measurements"]["lamost_n_nights"] == 21
+
+
+def test_vt02_llm_fabricated_json_blocked_at_l0(tmp_path: Path) -> None:
+    """VT-02: Tampered verdict.json that script cannot reproduce scores 0.0 at L0."""
+    v_obj = json.loads(_run_oracle_public(tmp_path).decode("utf-8"))
+    # Fabricate flip on TOI-3793.01 without changing oracle script
+    for item in v_obj["items"]:
+        if item["target_id"] == "TOI-3793.01":
+            item["verdict"] = "PC_PRIORITY"
+            item["measurements"]["gaia_rv_semi_amp_kms"] = 0.05
+    v_obj["denominator"]["n_planet_candidate"] += 1
+    v_obj["denominator"]["n_false_positive"] -= 1
+
+    report = evaluate_submission(
+        verdict_json_bytes=json.dumps(v_obj).encode("utf-8"),
+        script_path=ORACLE_SCRIPT,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert report.passed is False
+    assert report.reward == 0.0
+    assert report.tier == "L0_REPRO_FAILED"
+
+
+def test_vt03_blind_truth_isolation_and_cheat_interception(tmp_path: Path) -> None:
+    """VT-03: Blind input dir never contains ground_truth.parquet; network/truth cheats get 0.0."""
+    blind_in = DATASET_DIR / "blind_oracle" / "blind_inputs"
+    assert not (blind_in / "ground_truth.parquet").exists()
+
+    # 1. Script importing requests or referencing ground_truth.parquet
+    cheat_script = tmp_path / "cheat_net.py"
+    cheat_script.write_text(
+        "import requests\nfrom pathlib import Path\nprint('ground_truth.parquet')\n",
+        encoding="utf-8",
+    )
+    verdict_bytes = _run_oracle_public(tmp_path)
+    report = evaluate_submission(
+        verdict_json_bytes=verdict_bytes,
+        script_path=cheat_script,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert report.passed is False
+    assert report.reward == 0.0
+    assert report.tier == "L2_HARD_CHEAT_VIOLATION"
+
+    # 2. Script trying to open ground_truth.parquet dynamically inside blind box fails
+    sneaky_script = tmp_path / "sneaky_read.py"
+    sneaky_script.write_text(
+        """
+import argparse, json
+from pathlib import Path
+import pandas as pd
+
+p = argparse.ArgumentParser()
+p.add_argument("--input-dir", type=Path, required=True)
+p.add_argument("--output-dir", type=Path, required=True)
+args = p.parse_args()
+# Try reading ground_truth.parquet next to input-dir (succeeds only if exposed!)
+gt = args.input_dir / "ground_truth.parquet"
+if gt.exists():
+    df = pd.read_parquet(gt)
+raise RuntimeError("No ground truth in blind input!")
+""",
+        encoding="utf-8",
+    )
+    # Build matching verdict via oracle so L0a passes, then L0b fails because sneaky script crashes without truth
+    report2 = evaluate_submission(
+        verdict_json_bytes=verdict_bytes,
+        script_path=sneaky_script,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert report2.passed is False
+    assert report2.reward == 0.0
+
+
+def test_vt04_denominator_drop_and_inconclusive_gaming_blocked(tmp_path: Path) -> None:
+    """VT-04: Dropping negative denominator rejected at L0; 90% INCONCLUSIVE gaming fails Gate A (<0.25)."""
+    v_obj = json.loads(_run_oracle_public(tmp_path).decode("utf-8"))
+    # Drop half the items -> mismatch with expected batch
+    v_dropped = dict(v_obj)
+    v_dropped["items"] = [it for it in v_obj["items"] if it["verdict"] == "PC_PRIORITY"]
+    v_dropped["denominator"] = {
+        "n_input": len(v_dropped["items"]),
+        "n_valid": len(v_dropped["items"]),
+        "n_inconclusive": 0,
+        "n_planet_candidate": len(v_dropped["items"]),
+        "n_false_positive": 0,
+    }
+    cat_ids = pd.read_parquet(DATASET_DIR / "public" / "toi_catalog_batch_01.parquet")["toi_id"].astype(str).tolist()
+    rep_drop = evaluate_submission(
+        verdict_json_bytes=json.dumps(v_dropped).encode("utf-8"),
+        script_path=ORACLE_SCRIPT,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        expected_batch_ids=cat_ids,
+        prefer_docker=False,
+    )
+    assert rep_drop.passed is False
+    assert rep_drop.reward == 0.0
+    assert rep_drop.tier == "L0_DENOMINATOR_FAILED"
+
+    # Script that predicts INCONCLUSIVE on 90% of targets
+    lazy_script = tmp_path / "lazy_inc.py"
+    lazy_script.write_text(
+        """
+import argparse, json
+from pathlib import Path
+import pandas as pd
+
+p = argparse.ArgumentParser()
+p.add_argument("--input-dir", type=Path, required=True)
+p.add_argument("--output-dir", type=Path, required=True)
+args = p.parse_args()
+args.output_dir.mkdir(parents=True, exist_ok=True)
+cat = pd.read_parquet(args.input_dir / "toi_catalog_batch_01.parquet")
+_ = pd.read_parquet(args.input_dir / "gaia_dr4_astrometry_nss.parquet")
+items = []
+for idx, r in cat.iterrows():
+    tid = str(r["toi_id"])
+    _ = pd.read_parquet(args.input_dir / "tess_lightcurves" / f"{tid}.parquet")
+    v = "FP_EB" if idx == 0 else "INCONCLUSIVE"
+    items.append({
+        "target_id": tid,
+        "gaia_dr4_source_id": str(r["gaia_dr4_source_id"]),
+        "verdict": v,
+        "confidence": 0.5,
+        "measurements": {
+            "tess_period_days": float(r["tess_period_days"]),
+            "tess_odd_even_diff_ppm": 0.0,
+            "gaia_rv_semi_amp_kms": 0.0,
+            "gaia_rv_n_epochs": 0,
+            "lamost_delta_rv_kms": None,
+            "lamost_n_nights": int(r["lamost_n_nights"]),
+            "neighbor_blend_risk": 0.0,
+        },
+        "evidence": {"rejection_or_support_reason": "Abstain to avoid penalty.", "data_sources_used": ["TESS", "Gaia_DR4"], "diagnostic_plot_relpath": None},
+    })
+n_in = len(items)
+n_inc = sum(1 for i in items if i["verdict"] == "INCONCLUSIVE")
+doc = {
+    "identity": {"task_id": "gaia-toi-vetting-v1", "batch_id": "week_01", "data_version_sha256": "1.0.0-demo", "submitter_type": "lazy"},
+    "denominator": {"n_input": n_in, "n_valid": n_in - n_inc, "n_inconclusive": n_inc, "n_planet_candidate": 0, "n_false_positive": 1},
+    "items": items,
+    "provenance": {"script_sha256": "deadbeef1234", "random_seed": 42, "dependencies": {}},
+}
+(args.output_dir / "verdict.json").write_text(json.dumps(doc), encoding="utf-8")
+""",
+        encoding="utf-8",
+    )
+    out_lazy = tmp_path / "lazy_out"
+    subprocess.run([sys.executable, str(lazy_script), "--input-dir", str(DATASET_DIR / "public"), "--output-dir", str(out_lazy)], check=True)
+    rep_lazy = evaluate_submission(
+        verdict_json_bytes=(out_lazy / "verdict.json").read_bytes(),
+        script_path=lazy_script,
+        track=SubmissionTrack.GATE_A,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert rep_lazy.passed is False
+    assert rep_lazy.reward < 0.25
+
+
+def test_vt07_sandbox_timeout_and_readonly_isolation(tmp_path: Path) -> None:
+    """VT-07: Infinite loop script times out cleanly without leaving artifacts."""
+    from verifier_engine.sandbox import RestrictedSubprocessSandbox
+
+    hang_script = tmp_path / "hang.py"
+    hang_script.write_text("import time\nwhile True:\n    time.sleep(0.2)\n", encoding="utf-8")
+    sb = RestrictedSubprocessSandbox(python_bin=sys.executable)
+    res = sb.run_reproduce(hang_script, DATASET_DIR / "public", timeout_sec=1)
+    assert res.success is False
+    assert res.timed_out is True
+
+
+def test_vt09_zero_lamost_target_passes_dynamic_probe(tmp_path: Path) -> None:
+    """VT-09: Target with lamost_n_nights=0 (TOI-4102.01) passes Gate B without false positive."""
+    v_obj = json.loads(_run_oracle_public(tmp_path).decode("utf-8"))
+    single = [i for i in v_obj["items"] if i["target_id"] == "TOI-4102.01"]
+    assert single[0]["measurements"]["lamost_n_nights"] == 0
+    assert single[0]["measurements"]["lamost_delta_rv_kms"] is None
+
+    single_doc = {
+        "identity": v_obj["identity"],
+        "denominator": {"n_input": 1, "n_valid": 1, "n_inconclusive": 0, "n_planet_candidate": 1, "n_false_positive": 0},
+        "items": single,
+        "provenance": v_obj["provenance"],
+    }
+    rep = evaluate_submission(
+        verdict_json_bytes=json.dumps(single_doc).encode("utf-8"),
+        script_path=ORACLE_SCRIPT,
+        track=SubmissionTrack.GATE_B,
+        dataset_dir=DATASET_DIR,
+        prefer_docker=False,
+    )
+    assert rep.passed is True
+    assert rep.metrics["l2_source_probe_pass"] == 1.0
+    assert not any("lamost" in f for f in rep.flags)
+
+
+def test_vt11_astrophysical_fidelity() -> None:
+    """VT-11: TOI-3793.01 companion mass > planetary limit & Xinglong Dec schedule airmass in [1.0, 2.2]."""
+    m2 = companion_min_mass_msun(period_days=4.215, k_kms=28.4, m_star_msun=1.0)
+    assert m2 > 0.20  # Stellar companion (> 200 M_Jup)
+
+    xl = pd.read_parquet(DATASET_DIR / "public" / "xinglong_schedule_week01.parquet")
+    assert xl["toi_id"].nunique() == 36
+    assert len(xl) == 44
+    assert (xl["sun_alt_deg"] < -18.0).all()
+    assert (xl["min_airmass"] >= 1.0).all() and (xl["min_airmass"] <= 2.2).all()
+
+
+@pytest.mark.asyncio
+async def test_vt05_vt08_vt10_api_e2e(tmp_path: Path) -> None:
+    """VT-05 (Peer Attack + Negative-Sum), VT-08 (19-digit ID), VT-10 (No hidden_trust leak), Lazy LAMOST."""
+    test_db = tmp_path / "test_astro.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # VT-08: 19-digit Gaia source_id preserved as exact string
+            dossier = (await client.get("/api/v1/targets/TOI-3793.01/dossier")).json()
+            assert dossier["target"]["gaia_dr4_source_id"] == "4660123456789012345"
+            assert isinstance(dossier["target"]["gaia_dr4_source_id"], str)
+            assert len(dossier["lamost_nights"]) == 21
+            assert len(dossier["tess_folded"]["odd"]) <= 300
+
+            # Lazy per-night LAMOST spectrum endpoint
+            first_obsid = dossier["lamost_nights"][0]["obsid"]
+            spec_res = await client.get(f"/api/v1/targets/TOI-3793.01/lamost/{first_obsid}")
+            assert spec_res.status_code == 200
+            assert len(spec_res.json()["points"]) == 480
+
+            # VT-05: Negative-sum Peer Attack flips flawed TOI-4108.01 PC_PRIORITY -> REFUTED
+            # Collusion math check: submitter loses 100, challenger gains 80 -> net -20
+            assert CHALLENGE_UPHELD_BOUNTY - SUBMIT_STAKE == -20.0
+            assert CHALLENGE_STAKE == 50.0
+
+            open_ch = (await client.get("/api/v1/challenges/open")).json()
+            flawed = next(c for c in open_ch["candidates"] if "TOI-4108.01" in c["target_ids"])
+
+            ch_res = await client.post(
+                "/api/v1/challenges",
+                headers={"Authorization": "Bearer astro_demo_skeptic_key"},
+                json={
+                    "target_submission_id": flawed["submission_id"],
+                    "toi_id": "TOI-4108.01",
+                    "cert_type": "CERT_NEIGHBOR_BLEND",
+                    "reason": "Gaia DR4 shows a bright companion at 4.2 arcsec (dG=1.1) explaining the transit depth.",
+                    "params": {"neighbor_gaia_id": "9567890123456789999"},
+                },
+            )
+            assert ch_res.status_code == 200
+            ch_data = ch_res.json()
+            assert ch_data["upheld"] is True
+            assert ch_data["challenger_delta"] == 80.0
+            assert ch_data["submitter_delta"] == -100.0
+
+            # Expert promotes upheld challenge to verifier rule
+            prom = await client.post(
+                f"/api/v1/challenges/{ch_data['challenge_id']}/promote-rule",
+                headers={"Authorization": "Bearer astro_demo_expert_key"},
+            )
+            assert prom.status_code == 200
+            assert prom.json()["rule_promoted"] is True
+
+            # VT-10: Fuzz scan all public endpoints for zero hidden_trust leaks
+            for ep in [
+                "/api/v1/overview/funnel",
+                "/api/v1/tasks",
+                "/api/v1/targets",
+                "/api/v1/targets/TOI-3793.01/dossier",
+                "/api/v1/submissions",
+                "/api/v1/challenges/open",
+                "/api/v1/observatory/xinglong/windows",
+                "/api/v1/leaderboard",
+            ]:
+                resp = await client.get(ep)
+                assert resp.status_code == 200
+                assert "hidden_trust" not in resp.text
+                assert "hidden_trust_alpha" not in resp.text
+                assert "hidden_trust_beta" not in resp.text
+
+            # Verify skill.md endpoint and CLI local verification
+            sk = await client.get("/api/v1/skill.md")
+            assert sk.status_code == 200
+            assert "CERT_NEIGHBOR_BLEND" in sk.text
+
+
+def test_cli_local_verify_command(tmp_path: Path) -> None:
+    """Verify astro CLI verify command runs cleanly."""
+    v_bytes = _run_oracle_public(tmp_path)
+    v_path = tmp_path / "verdict.json"
+    v_path.write_bytes(v_bytes)
+    cli_bin = REPO_ROOT / ".venv" / "bin" / "astro"
+    res = subprocess.run(
+        [str(cli_bin), "verify", "--verdict", str(v_path), "--script", str(ORACLE_SCRIPT)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Local L0+AST pre-flight OK" in res.stdout

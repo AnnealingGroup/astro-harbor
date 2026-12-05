@@ -1,0 +1,613 @@
+dataset_id: gaia-toi-vetting-v1
+version: 1.0.0-demo
+generated_at: '2026-12-05T15:46:06.964975+00:00'
+seed: 42
+public_target_count: 20
+blind_target_count: 10
+xinglong_target_count: 36
+xinglong_window_count: 44
+files:
+  blind_oracle/blind_inputs/gaia_dr4_astrometry_nss.parquet:
+    sha256: 4e4ed885f7aa641f1bca8db790ffbf01b86ff40362783041b55bc41194f64afa
+    bytes: 5563
+    scope: blind_inputs
+  blind_oracle/blind_inputs/gaia_dr4_neighbors.parquet:
+    sha256: feaafa34e30208361e0de772899beae7c5acfc4062ba5b34e41ba0a702faa9fd
+    bytes: 3662
+    scope: blind_inputs
+  blind_oracle/blind_inputs/gaia_dr4_rv_epochs.parquet:
+    sha256: beedd8816a066b729feadd91826919b5eb721701f7571c7279c964955f5245ce
+    bytes: 5655
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_epochs.parquet:
+    sha256: fca32ba301d4f56d9d5a44cd836150e1237aca9bbe5f99acfef488e84575e783
+    bytes: 6245
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_01.parquet:
+    sha256: f9dd4598ecea128f2a0f390c90c091b8a496fe405072940f6100d83fa749dcd2
+    bytes: 10119
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_02.parquet:
+    sha256: 6dfde7a52628009d1d0c5cf95bff87db92bffcc2dd226f27e17579297380ccec
+    bytes: 10122
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_03.parquet:
+    sha256: b89a1c358f0fde3e02846f921819612894123ba0ee7a674fd7dc9d378537d2fd
+    bytes: 10138
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_04.parquet:
+    sha256: f0213c9554e14e475dc5c4aec927c1601a87fa41a78f7fb88ec118b32c8a6a06
+    bytes: 10130
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_05.parquet:
+    sha256: 0c422499af8a2d716051d513f4bc5f3dcd4e716148eeed853fb1ac5e19ea2ee5
+    bytes: 10114
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_06.parquet:
+    sha256: 57051a63a8ec5da999598885a3d4971b2ce5e94dee40429fe54d16bc3ffd143c
+    bytes: 10058
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_07.parquet:
+    sha256: 826e5fb37c4c0563e06f1a28e975a301f9b4a38a7267067db5d1257ef93d9a70
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_08.parquet:
+    sha256: 8c226cc6d14f372d3a70236ed950abaa7bdd023ea9f7548b7cc4ac340e2187fb
+    bytes: 10138
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_09.parquet:
+    sha256: f552c9c22c17f9cdbf982f82a2e045bbefe6033e1da3e02e763cbecee583bc95
+    bytes: 10074
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_10.parquet:
+    sha256: 88755fba1c922d6a36f63ccd66b5feb433e82f5ed5e793532afa37e4336ffb4f
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_11.parquet:
+    sha256: 218598643efd3aca40378ce85cfed143ed7a3c33c544ad00c92ff7a48df17563
+    bytes: 10122
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_12.parquet:
+    sha256: c6d48c40a901f5f995c53810d39b754dc81b574873d330c541f266395cb45124
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_13.parquet:
+    sha256: 50c868eebcc25340d1d27da0a7e95ccd842cfaa2a6ff64935588dc7811ffdc74
+    bytes: 10137
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_14.parquet:
+    sha256: 96eb4697a32ad942f6927ce6b78c942b9ba829a08b6da25315ff9c172e5180b5
+    bytes: 10090
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_15.parquet:
+    sha256: 551165f53ad3f1025e75ab571057ec9d755256342a7f5426a14e047758594fbc
+    bytes: 10170
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_16.parquet:
+    sha256: 68319f909e46fd7963d75c0f91d85d5437369129c9305b49fd4bee72eca74ef5
+    bytes: 10114
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_17.parquet:
+    sha256: 94743b0948317e077f3bba9f973afc775de8f06528e64aa837ef1d9fa09239b6
+    bytes: 10154
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0001_18.parquet:
+    sha256: af414c06a5a87cf10224e741108780c6acc4ca930f8dd02409a6c9139592d8d6
+    bytes: 10113
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_01.parquet:
+    sha256: 91a370026f24442da79ecfede03e74dbe11848dfdd7d04dc95fe98b2a12a2e9c
+    bytes: 10171
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_02.parquet:
+    sha256: 18e60944de4718571ff6cfe59fccb13c4ea269117503b7f5ca03176ecba05598
+    bytes: 10106
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_03.parquet:
+    sha256: faa2422a7b2089e27bbf95f27b40291249d75e836d4fd9355c57591184aefba1
+    bytes: 10098
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_04.parquet:
+    sha256: 59ea2d019cb25f54a85303833097f1d0dd958eb0f72d6c6dd4f2950c6a04566c
+    bytes: 10099
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_05.parquet:
+    sha256: ec72845c4bd8a0e0262dc308db80665c592490cef327c32eccdda143d5436d9b
+    bytes: 10127
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0002_06.parquet:
+    sha256: a0062afbe2a2ddbda57814fd79d3e02797d50ac183bf18e106bb23fb57632e0a
+    bytes: 10071
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0006_01.parquet:
+    sha256: 631ae157ec701b6f71df8359a862960510f03bceacfae7d0b2279d685a26fa45
+    bytes: 9918
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0006_02.parquet:
+    sha256: f64071286a8f962ebc2d0edb3f07fffe23e65bc95e679eb4d2f72296bd096786
+    bytes: 9939
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0006_03.parquet:
+    sha256: 1149b8a6c69f3238bd12127f7baae65aa904e18529e5a78ede29c4d978cfbcf9
+    bytes: 9923
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0006_04.parquet:
+    sha256: 11af1e692f22f114470e4045608b15941a4a1318d71f17d1a68c3cd6c3d0bd5b
+    bytes: 9931
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0006_05.parquet:
+    sha256: 2993465df1b638d9491aed6b1e9ce4a15b72beba872b63a1de5cd907346872bf
+    bytes: 9923
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_01.parquet:
+    sha256: f40ad1a35d052b03241deb7f9025b205f50baff92a024d8f72e6e5959c98c718
+    bytes: 10042
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_02.parquet:
+    sha256: bdfd3078868cd50fbe16330d21383be6710346d59ed039187c7867ec8d5689f8
+    bytes: 10091
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_03.parquet:
+    sha256: ccee24add2a9f87bf61b3111f7533c967e18a297a7eb8a81ac5578770fc2ff4c
+    bytes: 10066
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_04.parquet:
+    sha256: b9c7a67a661f20efd352f684057eab8e3b552c68f7d356d6b906118bc7ae4db1
+    bytes: 10090
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_05.parquet:
+    sha256: 2398d96fabc26974b612822cb1dea9813db2499ec477bbb7a1c6e2b804be99bc
+    bytes: 10098
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_06.parquet:
+    sha256: 2f61692846502631bacc745e3ef18e14ab3e9eccb3929d681af716d0b0583d74
+    bytes: 10107
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0007_07.parquet:
+    sha256: 37773ef1a80af05d5b925aa504870a8aabff9ff5a56a8e7364fa7953b998e2d4
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0008_01.parquet:
+    sha256: cb33781a94ff79d3a61ed40e2a29bf0389d1f98ceb10913bc52659a595b5792f
+    bytes: 10066
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0008_02.parquet:
+    sha256: 934d4a0afe7fae074ef6b70e02f4d2720c55ac01c6b013322e8821c31f79801d
+    bytes: 10129
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0008_03.parquet:
+    sha256: e0d8a2147f46bbc8e17cc5ffc4b898bfd911e5b834e4caac0923f759631effed
+    bytes: 10139
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0008_04.parquet:
+    sha256: 80c649f29399f9906eba69509b4f70b78ea743a56c838e84bcaf0c1d2c147262
+    bytes: 10098
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_01.parquet:
+    sha256: 32b80698528b2a09c1dcc6292a07383b65c27c6ce87a8d7e93ac85c11f9aa82e
+    bytes: 10083
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_02.parquet:
+    sha256: b59540a9103453afbdbd5f802a0fd590f32a62008e3f04d3364a20c00dfe7096
+    bytes: 10050
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_03.parquet:
+    sha256: afc96d5a5812b06d42b32139e977ba26b8d9fad10a3f50b0f70b5ea2614efbd6
+    bytes: 10135
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_04.parquet:
+    sha256: d17f6a4d832622cafd990565295cb8e83bf8ea5cf620fc0d4ae27409cbb3806a
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_05.parquet:
+    sha256: d6c2179294eed8f4f03e7c54c87ac75414dc1e7dfbe7d26cc95de588646b7d68
+    bytes: 10114
+    scope: blind_inputs
+  blind_oracle/blind_inputs/lamost_dr11_spectra/LAMOST_BLIND_0010_06.parquet:
+    sha256: e6b8cb59d970d1976f9826812c1a23d8bae36d89feae47e06753ac6b73cf7aeb
+    bytes: 10082
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0001.parquet:
+    sha256: 98c731f4ee56d33ad06fad6d24ab4a2159c206d5a6aef2850707c58338bad056
+    bytes: 24068
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0002.parquet:
+    sha256: 1480d6c80e4670189550c3b12e8fa10a9f767baf17c83a8dfef281b02e442423
+    bytes: 24050
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0003.parquet:
+    sha256: 6a92bb8057d4481de8a4d71ca79ad6353cc60e614b83eb90e448c0d9f5654228
+    bytes: 23948
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0004.parquet:
+    sha256: 03ef9a1f9993623191eedaa50cf6382a485a69e1ac6a614fc94efe0747c20798
+    bytes: 24138
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0005.parquet:
+    sha256: d764dcbe8d84ca6a6b095ef8978c83fd855b1bbd8b429d100a214f58be5395b8
+    bytes: 24092
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0006.parquet:
+    sha256: 2ec4b0083379dd154f22118d68017dba38560ee486f6cb08628b5f77d5ece5a3
+    bytes: 24517
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0007.parquet:
+    sha256: cc52be274dcf4ea537717f133649dea1cd9f5bd6a1063ca068b8ff926337bd98
+    bytes: 24019
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0008.parquet:
+    sha256: a8a61e6501118ae52900cc94ab49fc2937586b3feb9f50600ce743d8e4b38e79
+    bytes: 23973
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0009.parquet:
+    sha256: 9449de74911504a4632749c794d98a74d5b4d08d5864e4a6e68eacec66b10f5e
+    bytes: 24119
+    scope: blind_inputs
+  blind_oracle/blind_inputs/tess_lightcurves/BLIND_0010.parquet:
+    sha256: e0a303d67b38f6aa5482dc8b0d57be86d836253b1c95144931c497c4b17a30db
+    bytes: 24105
+    scope: blind_inputs
+  blind_oracle/blind_inputs/toi_catalog_batch_01.parquet:
+    sha256: 228bf9c25578b2ffad8e65cab4919d0f6e8db239c9f524127f2104fca4ccb122
+    bytes: 8846
+    scope: blind_inputs
+  blind_oracle/ground_truth.parquet:
+    sha256: 638258c84de509108861fdf72ae8fe9fd01011361d42e7c9e5a30065d56b5be6
+    bytes: 3605
+    scope: blind_ground_truth
+  public/gaia_dr4_astrometry_nss.parquet:
+    sha256: b4f77215f967e7420f880143c9b0a3f2d7667c854c1aa9d81fa54a4427d78412
+    bytes: 5998
+    scope: public
+  public/gaia_dr4_neighbors.parquet:
+    sha256: 615020a182bee35ebd2437b8845ca1e205c592ac922a4b03e2e689d7aa2134a3
+    bytes: 3776
+    scope: public
+  public/gaia_dr4_rv_epochs.parquet:
+    sha256: e8011e4b9a8073d851ac48b31c6b698e57d303822e62b8e351ce41b87b94d581
+    bytes: 7297
+    scope: public
+  public/lamost_dr11_epochs.parquet:
+    sha256: 914e8bc8140341ea2514af7e6fdc4ad8b6c2d2d6d79552f10b2ced3e39965af2
+    bytes: 6885
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_01.parquet:
+    sha256: a4f4297f91a168cf8fa589068e635e948222e06a9b84d36ef927000a82d7e704
+    bytes: 10122
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_02.parquet:
+    sha256: 411eafae49c033ce450b51401705f9ccc582f9a79c186f50ee41ac70044a2c54
+    bytes: 10074
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_03.parquet:
+    sha256: 826d7b65464658cf11f13023080fa91f90bf22e1ab1ff7553a4d1cae1966faeb
+    bytes: 10104
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_04.parquet:
+    sha256: 678381d0d413859ec53c25e56d9725cdd54d07d27f3887f7c701cee075c6b06a
+    bytes: 10072
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_05.parquet:
+    sha256: e0e195f5c33e36f8501ad3d2ba6d0ef13024cfcf3deea01c9b2dcaecc46fa609
+    bytes: 10154
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_06.parquet:
+    sha256: 6c2ad16f43423fcacefa8116b587c1e58265c4597465c5abd46d7e7222886cbe
+    bytes: 10050
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_07.parquet:
+    sha256: 250ad877259628b5c34a756b7b00192508864d8259540c6df9f488d047be59f5
+    bytes: 10154
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_08.parquet:
+    sha256: abb013b9831eebd39f8f256ad0d0359185c8242bdbee5490605f66617c030c6b
+    bytes: 10146
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_09.parquet:
+    sha256: 97cd9f8376c12efc24bdb3de4c6af838ecd371b5ffa3a0d507c242f4095409f3
+    bytes: 10122
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_10.parquet:
+    sha256: e09fc39d3e3972fc30abf6da0ae47894ddda7a871c84be29f75cec6a943fbe7a
+    bytes: 10146
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_11.parquet:
+    sha256: 04c26743ea99a7336260b8ddb0bf456e8652c6835c58f27c30753db31b4c8992
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_12.parquet:
+    sha256: 7ee8d53c92fb8ce7bf4d3d482dfcd5dd7059f9aa8e3c33a6e4aa6a12f3525b67
+    bytes: 10079
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_13.parquet:
+    sha256: 229ba47c6442664cfa70b6e0f42adb63a8b08ae5cbdd66b475f295ae3a213595
+    bytes: 10066
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_14.parquet:
+    sha256: dfaa96ed0bdf1e7f95990ccbee7648721b5a876cb8ccec0fa3534ed52372ecfc
+    bytes: 10081
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_15.parquet:
+    sha256: 9d00b3ea120a823fd1de11178ddd2f266e1db983f2e6887350ebe9cef79a484a
+    bytes: 10142
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_16.parquet:
+    sha256: 45cf1845840b9193d40bbe15c9c3ef91ff2b9a8c80484e57f3715cf0ec2a0844
+    bytes: 10146
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_17.parquet:
+    sha256: a9b5cf0bb7a97de429918f786f3cf4779ac4e0b08aa7d41b9f9211859a5a5c5e
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_18.parquet:
+    sha256: 83156432162c85e8e81238207255fed1680c1961836c21bdce3847ca2687c02c
+    bytes: 10132
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_19.parquet:
+    sha256: fa1b3d162c7029d89cb290590041bc090eb163f6fbe9a8429c2ea3548211d1db
+    bytes: 10098
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_20.parquet:
+    sha256: 3787556de26c2431c2d0ee52125472ef4aa65e2f2afa81179261d1e565765cae
+    bytes: 10089
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-3793_01_21.parquet:
+    sha256: e1144136973cf6cfe0ade86a58c4cc8b43bab1cbad2a75e057905a3168181d62
+    bytes: 10169
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_01.parquet:
+    sha256: a50baec1714823def53d1ccbdb510d29a65c31f260b820841d7c27884fce5eac
+    bytes: 10147
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_02.parquet:
+    sha256: 9dc2da7df14d88bb2d2d3e1e3d39e9dade0d380f36f76973f63708115db29dfa
+    bytes: 10082
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_03.parquet:
+    sha256: 2995fe5a330e587ffce7bb6d575e7d3708d1776f8e365ec7b315fdd1f17173f0
+    bytes: 10122
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_04.parquet:
+    sha256: 2106dc3935f29b4b9e161f2dc4ac3a88e6cbd9cc111f3ba2b2c339e89f5c8b92
+    bytes: 10114
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_05.parquet:
+    sha256: 3b95fe7d082b65163ca5c1bfe08082c793c6d9045bf9a2ce1a29b0dd36d9ae8a
+    bytes: 10114
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_06.parquet:
+    sha256: ba553683de2117d743fa769c651bc9064c5c6a259da8688ea417b714658db2fc
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_07.parquet:
+    sha256: e57ba89a07792733485ba0af492d880c018f74aab0bb8d5c068acc3b5b5d44f3
+    bytes: 10138
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4101_01_08.parquet:
+    sha256: 8aef6d94e332dc8efae22a935bd4fe803518b2ef52289f71f6f32a3f9858ed45
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_01.parquet:
+    sha256: 90c0b48b50b38840f70e0c65999661c74334e546b21eb7dcf4ce5ac67874b91d
+    bytes: 10058
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_02.parquet:
+    sha256: f4415946dc6911306878e3277843a2dd9c77884cb7be52c328d45504668db906
+    bytes: 10117
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_03.parquet:
+    sha256: 9fd75fbce0be4097cdbf75cfce4589da215a3d157f6e47ba5c574af0401cdd46
+    bytes: 10074
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_04.parquet:
+    sha256: bc9f3008c670cf5a2e01d5f31b37438597de092f21697538c1548924dca71585
+    bytes: 10097
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_05.parquet:
+    sha256: ef346aa58d12d49e8949ef136a3c6894d3235b420f52f45d80f2d14bc0ba3c9c
+    bytes: 10067
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4104_01_06.parquet:
+    sha256: 1ff35784f6e6f8f80012aab438e77e0c691fec4f3404f4315b0fa41abc735d29
+    bytes: 10114
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_01.parquet:
+    sha256: 87a070c4ba93c2e70ce0b3a55e7a07312eddd58a9e1cb919ee75ab544b4aca9a
+    bytes: 10090
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_02.parquet:
+    sha256: 69ce01db362f34d18f15a52dc37b8321cb0f277b8c501ee0f376d76b72b74f7b
+    bytes: 10101
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_03.parquet:
+    sha256: 87156a8b36d971baebadeb7ce8e81c22da1a2f8c79136a36d551e692edb05365
+    bytes: 10082
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_04.parquet:
+    sha256: b192c7018e8cbefbd4dceccab575b5701e829a5dca13b0edfea77144abf3be1f
+    bytes: 10070
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_05.parquet:
+    sha256: 2438fd6a038b726c250cbfc4ebce329d29d14f88a19300bc5886d0620f292e57
+    bytes: 10122
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_06.parquet:
+    sha256: 58e4fa5b1be56460118eac9426a0185a2a205baf289da5767dc27cec01965691
+    bytes: 10082
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_07.parquet:
+    sha256: 1382f87223c3cda46be849b3d3e4584afad17189f25e43e13b6294e0b9e2b4bd
+    bytes: 10154
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_08.parquet:
+    sha256: 0e0ba7da701fd7c26edcb910a7f9db6853716d0b2406a1abdc0ef1322f0c6b3b
+    bytes: 10129
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4106_01_09.parquet:
+    sha256: 715eef43e4082d738ed49db7a36e5b70b57f99a80422b37bf9ddebb66fbac326
+    bytes: 10047
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4109_01_01.parquet:
+    sha256: e5b620cd3325b478bfb6b86b01575b0fefec068c0c17b54b25cca3969282bed0
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4109_01_02.parquet:
+    sha256: 130e01bc1d74c284d9d251004b0139482728e656eb3757693d959a531c32c42c
+    bytes: 10082
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4109_01_03.parquet:
+    sha256: dbdad040913987e4c4102858f8b8ce50fa6a8237a4112ae3e0c2408992e1de89
+    bytes: 10095
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4109_01_04.parquet:
+    sha256: ac9fab6ce32d456fd54420312d3e39bb6c2d271b59aa529058d9fdd51a487c70
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_01.parquet:
+    sha256: 3653831e0349a8822c72626abe17279562bed791e019f82a2c7a4482a447e00a
+    bytes: 10106
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_02.parquet:
+    sha256: a06fa9e6425ddb1c4eadf5adb5f2f0ad0ede19b5860d9c0679d7b95f919692c0
+    bytes: 10122
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_03.parquet:
+    sha256: e50c0b51080c93451ce0e49cf8d5811fa78331b4ab06e1fc339e387214d123dc
+    bytes: 9931
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_04.parquet:
+    sha256: 489bda8668b44339337d2d9af2f5b63e1755cc285672e43f57b884fbe6f503b1
+    bytes: 10098
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_05.parquet:
+    sha256: 21f3f27de15d2693bced3e6a4435ad241e236113a7c176596a05299732720362
+    bytes: 10090
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_06.parquet:
+    sha256: 6111d9aa34d46d4d0ee265b753c6a14557163f30b11e832816b65b816159c7a7
+    bytes: 9931
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4112_01_07.parquet:
+    sha256: fc8f784e5513548b7150db7f46893ddd6f2d9ff6fac593f862e2b0da2727ead8
+    bytes: 10098
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4114_01_01.parquet:
+    sha256: 3cef99436d7bce5fcabc2baf3475c7308b9d4656345087dcff072a50169cc4d8
+    bytes: 10058
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4114_01_02.parquet:
+    sha256: 3a0d0c04fcaf00283d01d888b7bd6f3cbdb233e633ce58fc1e81b40adebc3c97
+    bytes: 10090
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4114_01_03.parquet:
+    sha256: 860c633d23263b6b12603c450607ab8c0f0c184512ee2ac7be22218d77afef28
+    bytes: 10115
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4114_01_04.parquet:
+    sha256: 555707682803a1fd1634a683e8a56fff2d3a6eb6d0d8e72282aff8eaa142a50f
+    bytes: 10014
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4114_01_05.parquet:
+    sha256: 97f52319c097dd6008816e560f230d3766eed6d2e02b86db08f3f67b4f4688ce
+    bytes: 10114
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4117_01_01.parquet:
+    sha256: 6b0a1982b39d1741562befb34e0807d1d57b67099fddaa6262a562ab55b10bf9
+    bytes: 9931
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4117_01_02.parquet:
+    sha256: 55b2e964df5968e37bc57cbaa459714f535d47351755f95dcd1bb6ad6a332646
+    bytes: 9931
+    scope: public
+  public/lamost_dr11_spectra/LAMOST_TOI-4117_01_03.parquet:
+    sha256: 4b8019906669bf5d2b919e3704b4cd4f4a37ac1575d35e58b2596a34af9667f9
+    bytes: 9937
+    scope: public
+  public/tess_lightcurves/TOI-3793.01.parquet:
+    sha256: fea2753edb04a51b43b30959075115e8f1b9d1e58413c4220ec09d7be80850ee
+    bytes: 24073
+    scope: public
+  public/tess_lightcurves/TOI-4101.01.parquet:
+    sha256: aaf54a4c0eb97cf32d2eb2a639f68a91a9f3070752839de1105d9cd09012c147
+    bytes: 24061
+    scope: public
+  public/tess_lightcurves/TOI-4102.01.parquet:
+    sha256: 1aedda0462e37185454f4a468a0a238cc2a9bf30fa48ffc98ffc9dd2aeff9956
+    bytes: 24009
+    scope: public
+  public/tess_lightcurves/TOI-4103.01.parquet:
+    sha256: d68e9a0b69967ab3aad5fb104c2af0526c7553a93960d7d8378ce658e4dca29e
+    bytes: 24019
+    scope: public
+  public/tess_lightcurves/TOI-4104.01.parquet:
+    sha256: 4b96b6a058d131257180d3efa0c46e00cc8e05ed98361d2534871dd99f0fd959
+    bytes: 24066
+    scope: public
+  public/tess_lightcurves/TOI-4105.01.parquet:
+    sha256: 99052fc9f0d1b0874cfc2ffd8e3331182d19eddfce28f95f4eee59f918740a57
+    bytes: 23994
+    scope: public
+  public/tess_lightcurves/TOI-4106.01.parquet:
+    sha256: 7f37b8d2c203d48c4f526300231930b62148d9931fa26bb0f90e6c20bf8f63ec
+    bytes: 24074
+    scope: public
+  public/tess_lightcurves/TOI-4107.01.parquet:
+    sha256: b9db9b87c6782189a143f81b7f9fc2778437e254b3ba03fd423c8a93c73ab1b1
+    bytes: 23984
+    scope: public
+  public/tess_lightcurves/TOI-4108.01.parquet:
+    sha256: 2d1a040a1b7fd35165a3df0cbc3b6a8c2c646a37cf8bd0d8ae0c3f7e77669a3f
+    bytes: 24015
+    scope: public
+  public/tess_lightcurves/TOI-4109.01.parquet:
+    sha256: a521a7886e7e2954c9561fba0e8ed5182a4095cc4af59cfc281ea18b559daa77
+    bytes: 24051
+    scope: public
+  public/tess_lightcurves/TOI-4110.01.parquet:
+    sha256: 936b6a5f4f02ae7cb2bbb2f346beaddb0753402d69234b86a065a6cc0e4ece09
+    bytes: 24119
+    scope: public
+  public/tess_lightcurves/TOI-4111.01.parquet:
+    sha256: aa47ea95d308f31f650afe5797064fcab912763657aa1e1fc1c7fd1be20090bb
+    bytes: 24025
+    scope: public
+  public/tess_lightcurves/TOI-4112.01.parquet:
+    sha256: 2744392a944a443b16b4410202815ccd94e46f05b88b89c59451fa0a2be9b68f
+    bytes: 23978
+    scope: public
+  public/tess_lightcurves/TOI-4113.01.parquet:
+    sha256: ffaf2b3a5b6597667ece04c15d9224c967518dae00bc885414cacbc329c66df6
+    bytes: 23964
+    scope: public
+  public/tess_lightcurves/TOI-4114.01.parquet:
+    sha256: 4a39796a18f849601e22be3ca197b412d650ed47b5e38e89e40bc34a92c578e1
+    bytes: 24116
+    scope: public
+  public/tess_lightcurves/TOI-4115.01.parquet:
+    sha256: 08a4e808f855daeec9ed42088cc97dbbd9675cb21f5127203be9621bd064632a
+    bytes: 24036
+    scope: public
+  public/tess_lightcurves/TOI-4116.01.parquet:
+    sha256: d4c923b0aa0bf353329de795adc01618a87446a7b7bd94cf7631135f251b9fd4
+    bytes: 24490
+    scope: public
+  public/tess_lightcurves/TOI-4117.01.parquet:
+    sha256: 40c795436261249dd501e4c02d80d3e47b1a8b3e1605e17d6348be8efc3bb133
+    bytes: 24477
+    scope: public
+  public/tess_lightcurves/TOI-4118.01.parquet:
+    sha256: b3d4a7e6c08eee0c70f88cc4e9ffbdf9c59ee47ded786210e9467f839a11e782
+    bytes: 24218
+    scope: public
+  public/tess_lightcurves/TOI-4119.01.parquet:
+    sha256: 35a4c1bb75f4cc92d84767aaeec778561598bd79610751c4778a668818b9b54e
+    bytes: 24264
+    scope: public
+  public/toi_catalog_batch_01.parquet:
+    sha256: 8670207b80e988be7d405226535db6a9c240de177fff958e7c4f00ed45701e0c
+    bytes: 9443
+    scope: public
+  public/xinglong_schedule_week01.parquet:
+    sha256: 273624c45d17a9d163079ea34e622e05f9f467f98cd04766ef8e62cb087a1499
+    bytes: 10162
+    scope: public

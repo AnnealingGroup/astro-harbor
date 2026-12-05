@@ -2,18 +2,63 @@
 
 > **Verify Engineering · 社区驱动的天文科学验证竞赛基础设施**（兼容国际开源 [Harbor Framework](https://github.com/harbor-framework/harbor) 规范）
 
-## 项目定位
+## 核心能力
 
-AstroHarbor 围绕 **《Gaia.AI 寻找新行星》**（联合 **ESA Gaia DR4**、**中国 LAMOST DR11 光谱档案** 与 **NASA TESS 5,322 颗未确认系外行星悬案 TOI**，直连 **兴隆观测站单周 36 星 / 44 实拍窗口**）构建可复跑、抗作弊、轻资产的科学验证竞赛与 **VaaS（验证即服务）** 平台：
-
+- **首发主赛题《Gaia.AI 寻找新行星》**：融合 **ESA Gaia DR4**、**中国 LAMOST DR11 光谱档案**与 **NASA TESS 5,322 颗未确认系外行星悬案（TOI）**，自带 `TOI-3793.01`（17 次 Gaia RV + 21 夜 LAMOST 光谱）标准示范标杆与**兴隆观测站单周 36 星 / 44 实拍窗口** VaaS 排期。
 - **双轨解耦赛制**：
-  - **Gate A（上岗认证关 & 算法赛道）**：三段式零信任盲测（包含匿名化的 `TOI-3793.01`、已知确认行星、陷阱源及物理合成注入源）；
-  - **Gate B（长尾单星破案关）**：认证用户与 AI 助手可针对 3,800+ 颗复杂长尾 TOI 逐颗排查，提交单星 `case_reproduce.py` 与证据卡，通过**跨队独立复跑 + 72h 负和猎假挑错 + 兴隆望远镜实拍**完成物理闭环。
-- **三段式零信任沙箱**：不可信执行容器 `A1/A2` 全程断网只读且绝不挂载 `ground_truth.parquet`，由宿主机/独立可信 `Grader B` 完成 L0–L2 评分与 TraceScore 审计。
-- **多端协同**：极简科研竞技场 Web UI + `astro-harbor` CLI + `/api/v1/skill.md`（一键接入 OpenClaw / Codex / Claude Code）。
+  - **Gate A（上岗认证关 & 自动化算法赛道）**：三段式零信任断网盲测（`network_mode=none`），含 Gold / Trap / Synthetic Injection，防 `INCONCLUSIVE` 躺赢；
+  - **Gate B（长尾单星破案关）**：认证后认领 1–3 颗长尾 TOI，提交单星 `reproduce.py` 经 L0 断网溯源后进入**跨队独立复跑 + 72h 负和猎假擂台 + 兴隆实拍闭环**。
+- **三段式零信任沙箱（P0 安全隔离）**：不可信容器 `A1/A2` 绝不挂载 `ground_truth.parquet`，由宿主机可信 `Grader B` 算分；支持 Docker 断网容器与本地受限子进程演示回退模式。
+
+---
+
+## 本地零依赖极速启动（推荐明早演示 / 开发）
+
+### 1. 初始化 Python 环境与示范数据集
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+.venv/bin/python data_registry/build_demo_dataset.py
+```
+
+### 2. 启动后端控制面（SQLite 零配置 + 进程内队列）
+```bash
+.venv/bin/uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### 3. 启动科研竞技场前端
+```bash
+cd frontend
+npm install
+npm run dev
+```
+打开 `http://127.0.0.1:5173`，即可直接体验 `TOI-3793.01` 60 秒交互演示、三联科学图表、单星沙箱复跑、负和猎假翻盘与兴隆观测站专家签批。
+
+---
+
+## Harbor 沙箱镜像构建 & 生产部署
+
+### 构建断网沙箱镜像（用于宿主机 Worker 强隔离）
+```bash
+docker build -t astro-harbor-sandbox:v1 tasks/gaia-toi-vetting-v1/environment
+```
+
+### 运行全部 11 项红队与物理验收测试
+```bash
+.venv/bin/pytest -v
+```
+
+### 云端 Docker Compose 一键编排（PostgreSQL + Redis + FastAPI + Nginx）
+```bash
+cd deploy
+docker compose up --build -d
+```
+> **安全约定**：生产高隔离模式下建议在宿主机直接运行 Worker 调用本地 `DockerSandbox`，避免在容器内挂载 `/var/run/docker.sock` 引发宿主机提权或 Bind Mount 路径错位。
+
+---
 
 ## 团队协作与文档
 
 - 架构与分阶段实施总纲：[docs/ARCHITECTURE_AND_PLAN.md](./docs/ARCHITECTURE_AND_PLAN.md)
+- Agent 接入协议：服务启动后访问 `GET /api/v1/skill.md`
 - GitHub 协作组织：`AnnealingGroup`（核心成员具备读写协作权限）
-- **开发注意**：本项目本地目录若位于云盘同步文件夹下，请勿将 `.venv/`、`node_modules/` 或本地数据集缓存提交至 Git，相关目录已在 `.gitignore` 中排除。

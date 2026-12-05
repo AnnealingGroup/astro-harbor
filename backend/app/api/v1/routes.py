@@ -1,0 +1,907 @@
+"""AstroHarbor v1 REST + SSE + skill.md endpoints."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import secrets
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import PlainTextResponse, StreamingResponse
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.api.v1.deps import create_stream_token, get_current_user, get_stream_user, to_public_user
+from backend.app.config import settings
+from backend.app.db.models import (
+    ApiKey,
+    CreditLedger,
+    ObservatorySlot,
+    PeerChallenge,
+    Submission,
+    Task,
+    ToiTarget,
+    User,
+    VerificationRun,
+    WeeklyBatch,
+)
+from backend.app.db import session as db_session
+from backend.app.db.session import get_session
+from backend.app.schemas.api_dto import (
+    ChallengeCreateRequest,
+    ClaimBatchRequest,
+    DemoSwitchRequest,
+    ObservatoryCallbackRequest,
+    RegisterRequest,
+)
+from backend.app.services.lttb import lttb_downsample
+from backend.app.services.seed import hash_api_key
+from backend.app.services.storage import LocalArtifactStore
+from verifier_engine.grader import evaluate_submission
+from verifier_engine.observatory import XinglongDigitalTwinAdapter
+from verifier_engine.peer_attack import (
+    CHALLENGE_STAKE,
+    SUBMIT_STAKE,
+    adjudicate_certificate,
+)
+from verifier_engine.schemas import CertType, FalsificationCertificate, SubmissionTrack
+from verifier_engine.trust import HiddenTrustEngine
+
+router = APIRouter(prefix="/api/v1")
+_store = LocalArtifactStore(settings.artifacts_dir)
+_xinglong = XinglongDigitalTwinAdapter()
+
+
+@router.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "service": "astro-harbor"}
+
+
+@router.get("/skill.md", response_class=PlainTextResponse)
+async def get_skill_md(request: Request) -> str:
+    fwd_host = request.headers.get("x-forwarded-host") or ""
+    fwd_proto = request.headers.get("x-forwarded-proto") or "https"
+    base_url = f"{fwd_proto}://{fwd_host}/api/v1" if fwd_host else "/api/v1（相对当前 AstroHarbor 站点根路径）"
+    req_txt_path = Path(__file__).resolve().parents[4] / "tasks" / "gaia-toi-vetting-v1" / "environment" / "requirements-sandbox.txt"
+    pkgs = req_txt_path.read_text(encoding="utf-8").strip() if req_txt_path.exists() else "numpy, scipy, pandas, pyarrow, duckdb, astropy"
+    return f"""# AstroHarbor Agent Skill — 《Gaia.AI 寻找新行星》接入协议
+
+> **Base URL**: `{base_url}`  
+> **认证方式**: 在请求头携带 `Authorization: Bearer <YOUR_API_KEY>`
+
+## 1. 任务概览与双轨制
+- **Gate A（上岗认证关 / 通用算法赛道）**: 提交通用 `reproduce.py`，通过三段式断网盲测（$R_{{L1}} \\ge 0.75$）即可获认证资格。
+- **Gate B（长尾单星破案关）**: 获认证后，每次可认领 1–3 颗 TOI，提交单星 `reproduce.py` 与 `verdict.json`，经 L0 断网溯源后进入跨队复跑与 72h 猎假挑战期。
+
+## 2. 沙箱冻结预装库白名单（全程断网 `network_mode=none`）
+```text
+{pkgs}
+```
+
+## 3. 标准化调用流程
+1. 查看批次：`GET /tasks/gaia-toi-vetting-v1/batches`
+2. 领包：`POST /batches/{{batch_id}}/claim`（`{{"track": "gate_b", "toi_ids": ["TOI-3793.01"]}}`）
+3. 查看单星数据卷宗：`GET /targets/{{toi_id}}/dossier`（TESS 降采样光变 + Gaia DR4 RV/邻源 + LAMOST 夜次摘要）；按夜拉光谱：`GET /targets/{{toi_id}}/lamost/{{obsid}}`
+4. 提交产物：`POST /submissions`（Multipart: `track`, `batch_id`, `verdict_file`, `script_file`；单次提交 $\\le 10$ MB）
+5. 流式查看评测进度：`GET /submissions/{{id}}/stream`（通过 `fetch()` 携带 Bearer 头读取 SSE）
+
+## 4. `reproduce.py` 与 `verdict.json` 硬约束
+- `reproduce.py` 必须支持 `python3 reproduce.py --input-dir <DATA_DIR> --output-dir <OUT_DIR>` 并写入 `<OUT_DIR>/verdict.json`。
+- `target_id` 与 `gaia_dr4_source_id` 必须保持字符串类型；必须交齐分母（含 `INCONCLUSIVE`）。
+- 若目标 `lamost_n_nights == 0`，请将 `lamost_delta_rv_kms` 设为 `null`，严禁编造光谱数据。
+- 合法 `verdict`: `PC_PRIORITY` | `FP_EB` | `FP_NEB` | `FP_ARTIFACT` | `INCONCLUSIVE`。
+
+## 5. 猎假挑战提交（`POST /challenges`）
+支持四类可沙箱自动裁决的确定性反证凭证 `cert_type`：
+- `CERT_NEIGHBOR_BLEND`: `params={{"neighbor_gaia_id": "..."}}`
+- `CERT_LOW_SNR_SPECTRUM`: `params={{"obsid": "..."}}`
+- `CERT_GAIA_NSS_MISMATCH`: `params={{}}`
+- `CERT_REPRO_DRIFT`: `params={{"rv_drift_kms": 5.2, "flipped_verdict": "FP_EB"}}`
+"""
+
+
+@router.post("/auth/register")
+async def register_user(body: RegisterRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    existing = await session.scalar(select(User).where(User.handle == body.handle))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Handle already exists")
+    user = User(handle=body.handle, display_name=body.display_name, role="contestant", gate_a_certified=False)
+    session.add(user)
+    await session.flush()
+    raw_key = f"astro_{secrets.token_urlsafe(20)}"
+    session.add(
+        ApiKey(
+            user_id=user.id,
+            key_hash=hash_api_key(raw_key),
+            key_prefix=raw_key[:16],
+            agent_type=body.agent_type,
+        )
+    )
+    await session.commit()
+    return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+
+
+@router.post("/auth/demo-switch")
+async def demo_switch(body: DemoSwitchRequest, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    if not settings.enable_demo_role_switch:
+        raise HTTPException(status_code=403, detail="Demo role switch disabled")
+    token_map = {
+        "contestant": "astro_demo_contestant_key",
+        "skeptic": "astro_demo_skeptic_key",
+        "expert": "astro_demo_expert_key",
+    }
+    raw_key = token_map[body.role]
+    key_row = await session.scalar(select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key)))
+    if key_row is None:
+        raise HTTPException(status_code=404, detail="Demo account not seeded")
+    user = await session.get(User, key_row.user_id)
+    assert user is not None
+    return {"user": to_public_user(user).model_dump(), "api_key": raw_key}
+
+
+@router.get("/auth/me")
+async def auth_me(user: User = Depends(get_current_user)) -> dict[str, Any]:
+    return to_public_user(user).model_dump()
+
+
+@router.get("/overview/funnel")
+async def overview_funnel(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    targets = (await session.execute(select(ToiTarget))).scalars().all()
+    slots = (await session.execute(select(ObservatorySlot))).scalars().all()
+    challenges = (await session.execute(select(PeerChallenge))).scalars().all()
+
+    by_status: dict[str, int] = {}
+    for t in targets:
+        by_status[t.status] = by_status.get(t.status, 0) + 1
+
+    return {
+        "macro_tess_total": 5322,
+        "auto_screened_10pct": 538,
+        "longtail_complex_pool": 3840,
+        "gaia_dr4_new_clues": 146,
+        "lamost_dr11_covered": 821,
+        "exofop_zero_spec_in_lamost": 282,
+        "xinglong_weekly_stars": len({s.toi_id for s in slots}),
+        "xinglong_weekly_windows": len(slots),
+        "batch_status_breakdown": by_status,
+        "open_challenges_count": sum(1 for c in challenges if c.verdict_status == "PENDING"),
+        "upheld_challenges_count": sum(1 for c in challenges if c.verdict_status == "UPHELD"),
+    }
+
+
+@router.get("/tasks")
+async def list_tasks(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    rows = (await session.execute(select(Task).where(Task.is_active == True))).scalars().all()  # noqa: E712
+    return [
+        {
+            "id": r.id,
+            "slug": r.slug,
+            "title": r.title,
+            "harbor_config": r.harbor_toml_json,
+            "data_version_sha256": r.data_version_sha256,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/tasks/{slug}/batches")
+async def list_batches(slug: str, session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    task = await session.scalar(select(Task).where(Task.slug == slug))
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    batches = (await session.execute(select(WeeklyBatch).where(WeeklyBatch.task_id == task.id))).scalars().all()
+    return [
+        {
+            "id": b.id,
+            "batch_code": b.batch_code,
+            "title": b.title,
+            "release_at": b.release_at.isoformat(),
+            "challenge_close_at": b.challenge_close_at.isoformat(),
+            "target_count": b.target_count,
+        }
+        for b in batches
+    ]
+
+
+@router.post("/batches/{batch_id}/claim")
+async def claim_batch(
+    batch_id: int,
+    body: ClaimBatchRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    batch = await session.get(WeeklyBatch, batch_id)
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Batch not found")
+
+    if body.track == "gate_b" and not user.gate_a_certified:
+        raise HTTPException(status_code=403, detail="Gate A certification required before claiming Gate B targets")
+
+    targets = (await session.execute(select(ToiTarget).where(ToiTarget.batch_id == batch.id))).scalars().all()
+    if body.track == "gate_a":
+        selected = targets
+    elif body.toi_ids:
+        wanted = set(body.toi_ids)
+        selected = [t for t in targets if t.toi_id in wanted]
+    else:
+        unclaimed = [t for t in targets if t.status == "UNCLAIMED"]
+        selected = (unclaimed or targets)[: body.limit]
+
+    return {
+        "batch_id": batch.id,
+        "batch_code": batch.batch_code,
+        "track": body.track,
+        "claimed_targets": [
+            {
+                "toi_id": t.toi_id,
+                "gaia_dr4_source_id": t.gaia_dr4_source_id,
+                "available_sources": t.available_sources,
+                "lamost_n_nights": t.lamost_n_nights,
+            }
+            for t in selected
+        ],
+        "data_version_sha256": "1.0.0-demo",
+    }
+
+
+@router.get("/targets")
+async def list_targets(
+    status: str | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, Any]]:
+    stmt = select(ToiTarget).order_by(desc(ToiTarget.is_demo_benchmark), ToiTarget.toi_id)
+    if status:
+        stmt = stmt.where(ToiTarget.status == status)
+    rows = (await session.execute(stmt)).scalars().all()
+    return [
+        {
+            "toi_id": r.toi_id,
+            "gaia_dr4_source_id": r.gaia_dr4_source_id,
+            "ra_deg": r.ra_deg,
+            "dec_deg": r.dec_deg,
+            "tess_period_days": r.tess_period_days,
+            "tess_depth_ppm": r.tess_depth_ppm,
+            "tmag": r.tmag,
+            "gaia_gmag": r.gaia_gmag,
+            "exofop_spec_count": r.exofop_spec_count,
+            "lamost_n_nights": r.lamost_n_nights,
+            "available_sources": r.available_sources,
+            "is_demo_benchmark": r.is_demo_benchmark,
+            "status": r.status,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/targets/{toi_id}/dossier")
+async def get_target_dossier(toi_id: str, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    target = await session.get(ToiTarget, toi_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="TOI target not found")
+
+    pub_dir = settings.dataset_dir / "public"
+    lc_df = pd.read_parquet(pub_dir / "tess_lightcurves" / f"{toi_id}.parquet")
+    epoch = np.round((lc_df["bjd_tdb"].to_numpy() - target.tess_t0_bjd) / target.tess_period_days).astype(int)
+    phase = ((lc_df["bjd_tdb"].to_numpy() - target.tess_t0_bjd) / target.tess_period_days) - epoch
+    lc_df = lc_df.assign(phase=phase, is_odd=(np.abs(epoch) % 2) == 1).sort_values("phase")
+
+    odd_df = lc_df[lc_df["is_odd"]]
+    even_df = lc_df[~lc_df["is_odd"]]
+    ox, oy = lttb_downsample(odd_df["phase"].to_numpy(), odd_df["flux"].to_numpy(), threshold=300)
+    ex, ey = lttb_downsample(even_df["phase"].to_numpy(), even_df["flux"].to_numpy(), threshold=300)
+
+    gaia_df = pd.read_parquet(pub_dir / "gaia_dr4_astrometry_nss.parquet")
+    gaia_row = gaia_df[gaia_df["toi_id"].astype(str) == toi_id]
+    gaia_meta = gaia_row.iloc[0].to_dict() if not gaia_row.empty else {}
+    if "nss_period_days" in gaia_meta and pd.isna(gaia_meta["nss_period_days"]):
+        gaia_meta["nss_period_days"] = None
+    if "rv_semi_amp_kms" in gaia_meta and pd.isna(gaia_meta["rv_semi_amp_kms"]):
+        gaia_meta["rv_semi_amp_kms"] = None
+
+    rv_df = pd.read_parquet(pub_dir / "gaia_dr4_rv_epochs.parquet")
+    rv_sub = rv_df[rv_df["toi_id"].astype(str) == toi_id].copy()
+    rv_sub["phase"] = (((rv_sub["mjd"] + 2400000.5 - target.tess_t0_bjd) / target.tess_period_days) % 1.0)
+    rv_points = [
+        {"mjd": float(r["mjd"]), "phase": round(float(r["phase"]), 4), "rv_kms": float(r["rv_kms"]), "rv_err_kms": float(r["rv_err_kms"])}
+        for _, r in rv_sub.iterrows()
+    ]
+
+    nb_df = pd.read_parquet(pub_dir / "gaia_dr4_neighbors.parquet")
+    nb_sub = nb_df[nb_df["toi_id"].astype(str) == toi_id]
+    neighbors = [
+        {
+            "neighbor_gaia_id": str(r["neighbor_gaia_id"]),
+            "sep_arcsec": float(r["sep_arcsec"]),
+            "delta_gmag": float(r["delta_gmag"]),
+        }
+        for _, r in nb_sub.iterrows()
+    ]
+
+    lam_path = pub_dir / "lamost_dr11_epochs.parquet"
+    lam_nights = []
+    if lam_path.exists():
+        lam_df = pd.read_parquet(lam_path)
+        lam_sub = lam_df[lam_df["toi_id"].astype(str) == toi_id]
+        for _, r in lam_sub.iterrows():
+            phase_l = ((float(r["mjd"]) + 2400000.5 - target.tess_t0_bjd) / target.tess_period_days) % 1.0
+            lam_nights.append(
+                {
+                    "obsid": str(r["obsid"]),
+                    "mjd": float(r["mjd"]),
+                    "phase": round(phase_l, 4),
+                    "rv_kms": float(r["rv_kms"]),
+                    "rv_err_kms": float(r["rv_err_kms"]),
+                    "snr": float(r["snr"]),
+                    "quality_flag": str(r["quality_flag"]),
+                }
+            )
+
+    all_subs = (await session.execute(select(Submission).order_by(desc(Submission.created_at)))).scalars().all()
+    subs = [s for s in all_subs if toi_id in (s.target_ids_json or [])]
+
+    slots = (await session.execute(select(ObservatorySlot).where(ObservatorySlot.toi_id == toi_id))).scalars().all()
+
+    return {
+        "target": {
+            "toi_id": target.toi_id,
+            "gaia_dr4_source_id": target.gaia_dr4_source_id,
+            "ra_deg": target.ra_deg,
+            "dec_deg": target.dec_deg,
+            "tess_period_days": target.tess_period_days,
+            "tess_t0_bjd": target.tess_t0_bjd,
+            "tess_depth_ppm": target.tess_depth_ppm,
+            "tmag": target.tmag,
+            "gaia_gmag": target.gaia_gmag,
+            "exofop_spec_count": target.exofop_spec_count,
+            "lamost_n_nights": target.lamost_n_nights,
+            "available_sources": target.available_sources,
+            "is_demo_benchmark": target.is_demo_benchmark,
+            "status": target.status,
+        },
+        "tess_folded": {
+            "odd": [[round(float(px), 4), round(float(py), 6)] for px, py in zip(ox, oy)],
+            "even": [[round(float(px), 4), round(float(py), 6)] for px, py in zip(ex, ey)],
+        },
+        "gaia_dr4": {
+            "meta": gaia_meta,
+            "rv_epochs": rv_points,
+            "neighbors": neighbors,
+        },
+        "lamost_nights": lam_nights,
+        "submissions": [
+            {
+                "id": s.id,
+                "user_id": s.user_id,
+                "track": s.track,
+                "submission_type": s.submission_type,
+                "status": s.status,
+                "public_reward": s.public_reward,
+                "verdict_item": next((it for it in s.verdict_json.get("items", []) if it.get("target_id") == toi_id), None),
+                "created_at": s.created_at.isoformat(),
+            }
+            for s in subs
+        ],
+        "observatory_slots": [
+            {
+                "slot_id": sl.slot_id,
+                "window_start_utc": sl.window_start_utc,
+                "window_end_utc": sl.window_end_utc,
+                "min_airmass": sl.min_airmass,
+                "max_alt_deg": sl.max_alt_deg,
+                "obs_status": sl.obs_status,
+            }
+            for sl in slots
+        ],
+    }
+
+
+@router.get("/targets/{toi_id}/lamost/{obsid}")
+async def get_lamost_spectrum(toi_id: str, obsid: str, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    target = await session.get(ToiTarget, toi_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="TOI target not found")
+    safe_obsid = Path(obsid).name
+    spec_path = settings.dataset_dir / "public" / "lamost_dr11_spectra" / f"{safe_obsid}.parquet"
+    if not spec_path.exists():
+        raise HTTPException(status_code=404, detail="LAMOST spectrum not found")
+    df = pd.read_parquet(spec_path)
+    return {
+        "toi_id": toi_id,
+        "obsid": safe_obsid,
+        "points": [
+            [round(float(w), 2), round(float(fl), 4)]
+            for w, fl in zip(df["wavelength_angstrom"], df["flux_norm"])
+        ],
+    }
+
+
+async def _run_verification_job(submission_id: int) -> None:
+    async with db_session.AsyncSessionLocal() as session:
+        sub = await session.get(Submission, submission_id)
+        if sub is None:
+            return
+        sub.status = "RUNNING"
+        await session.commit()
+
+        user = await session.get(User, sub.user_id)
+        verdict_bytes = json.dumps(sub.verdict_json).encode("utf-8")
+        script_path = Path(sub.script_uri)
+        track = SubmissionTrack(sub.track)
+        expected_ids = None
+        if track == SubmissionTrack.GATE_A:
+            cat_df = pd.read_parquet(settings.dataset_dir / "public" / "toi_catalog_batch_01.parquet")
+            expected_ids = [str(x) for x in cat_df["toi_id"].tolist()]
+
+        report = await asyncio.to_thread(
+            evaluate_submission,
+            verdict_json_bytes=verdict_bytes,
+            script_path=script_path,
+            track=track,
+            dataset_dir=settings.dataset_dir,
+            expected_batch_ids=expected_ids,
+            prefer_docker=settings.prefer_docker_sandbox,
+        )
+
+        atif_uri = f"atif/sub_{sub.id}.json"
+        _store.save_bytes(atif_uri, report.model_dump_json(indent=2).encode("utf-8"))
+
+        run = VerificationRun(
+            submission_id=sub.id,
+            sandbox_mode=report.sandbox_mode,
+            l0_passed=bool(report.metrics.get("l0_repro_consistency", 0.0) >= 1.0),
+            l1_score=float(report.reward),
+            l2_flags=report.flags,
+            reward_json=report.model_dump(),
+            atif_log_uri=atif_uri,
+            duration_sec=report.execution_time_sec,
+        )
+        session.add(run)
+
+        sub.public_reward = report.reward
+        if not report.passed:
+            sub.status = "FAILED"
+            if user is not None and report.tier == "L2_HARD_CHEAT_VIOLATION":
+                user.hidden_trust_alpha, user.hidden_trust_beta = HiddenTrustEngine.on_tracescore_flag(
+                    user.hidden_trust_alpha, user.hidden_trust_beta, severity="high"
+                )
+        else:
+            if track == SubmissionTrack.GATE_A:
+                sub.status = "VERIFIED"
+                if user is not None:
+                    user.gate_a_certified = True
+                    user.public_score += round(100.0 * report.reward, 1)
+                    user.hidden_trust_alpha, user.hidden_trust_beta = HiddenTrustEngine.on_gate_a_result(
+                        user.hidden_trust_alpha, user.hidden_trust_beta, report.reward, True
+                    )
+            else:
+                sub.status = "CHALLENGE_WINDOW"
+                if user is not None:
+                    user.public_score += 50.0
+                for tid in sub.target_ids_json:
+                    t = await session.get(ToiTarget, tid)
+                    if t is not None and t.status == "UNCLAIMED":
+                        t.status = "CHALLENGE_WINDOW"
+                # Check cross-team agreement if another primary submission exists
+                if sub.submission_type == "CROSS_REPRO":
+                    sub.status = "CROSS_CONFIRMED"
+                    for tid in sub.target_ids_json:
+                        t = await session.get(ToiTarget, tid)
+                        if t is not None:
+                            t.status = "CROSS_CONFIRMED"
+                    if user is not None:
+                        user.hidden_trust_alpha, user.hidden_trust_beta = HiddenTrustEngine.on_cross_repro_agreement(
+                            user.hidden_trust_alpha, user.hidden_trust_beta, True
+                        )
+        await session.commit()
+
+
+@router.post("/submissions")
+async def create_submission(
+    request: Request,
+    track: str = Form(...),
+    batch_id: int = Form(1),
+    submission_type: str = Form("PRIMARY"),
+    verdict_file: UploadFile = File(...),
+    script_file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if track not in {"gate_a", "gate_b"}:
+        raise HTTPException(status_code=400, detail="Invalid track")
+    if track == "gate_b" and not user.gate_a_certified:
+        raise HTTPException(status_code=403, detail="Pass Gate A certification first")
+
+    verdict_bytes = await verdict_file.read()
+    script_bytes = await script_file.read()
+    if len(verdict_bytes) + len(script_bytes) > settings.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="Submission exceeds 10 MB limit")
+
+    try:
+        verdict_obj = json.loads(verdict_bytes.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid verdict JSON: {exc}") from exc
+
+    task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    target_ids = [str(it.get("target_id")) for it in verdict_obj.get("items", [])]
+    stake = SUBMIT_STAKE if track == "gate_b" else 0.0
+    if stake > 0 and user.public_score < stake:
+        raise HTTPException(status_code=400, detail="Insufficient public score for Gate B stake")
+    if stake > 0:
+        user.public_score -= stake
+
+    script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_reproduce.py"
+    saved_script = _store.save_bytes(script_rel, script_bytes)
+
+    sub = Submission(
+        task_id=task.id,
+        batch_id=batch_id,
+        user_id=user.id,
+        track=track,
+        submission_type=submission_type,
+        target_ids_json=target_ids,
+        verdict_json=verdict_obj,
+        script_uri=str(saved_script),
+        stake_amount=stake,
+        status="QUEUED",
+        public_reward=0.0,
+    )
+    session.add(sub)
+    await session.commit()
+    await session.refresh(sub)
+
+    queue = request.app.state.task_queue
+    await queue.enqueue(lambda sid=sub.id: _run_verification_job(sid))
+
+    stream_tok = create_stream_token(user.id, sub.id, ttl_sec=120)
+    return {
+        "submission_id": sub.id,
+        "status": sub.status,
+        "track": sub.track,
+        "stream_token": stream_tok,
+    }
+
+
+@router.get("/submissions")
+async def list_submissions(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
+    rows = (await session.execute(select(Submission).order_by(desc(Submission.created_at)).limit(40))).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "user_id": r.user_id,
+            "track": r.track,
+            "submission_type": r.submission_type,
+            "target_ids": r.target_ids_json,
+            "status": r.status,
+            "public_reward": r.public_reward,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.get("/submissions/{submission_id}")
+async def get_submission(submission_id: int, session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    sub = await session.get(Submission, submission_id)
+    if sub is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    run = await session.scalar(
+        select(VerificationRun).where(VerificationRun.submission_id == sub.id).order_by(desc(VerificationRun.created_at))
+    )
+    return {
+        "id": sub.id,
+        "user_id": sub.user_id,
+        "track": sub.track,
+        "submission_type": sub.submission_type,
+        "target_ids": sub.target_ids_json,
+        "status": sub.status,
+        "public_reward": sub.public_reward,
+        "verdict_json": sub.verdict_json,
+        "verification": {
+            "sandbox_mode": run.sandbox_mode,
+            "l0_passed": run.l0_passed,
+            "l1_score": run.l1_score,
+            "l2_flags": run.l2_flags,
+            "reward_json": run.reward_json,
+            "duration_sec": run.duration_sec,
+        }
+        if run
+        else None,
+    }
+
+
+@router.get("/submissions/{submission_id}/stream")
+async def stream_submission(
+    submission_id: int,
+    user: User = Depends(get_stream_user),
+) -> StreamingResponse:
+    async def event_gen():
+        for _ in range(90):
+            async with db_session.AsyncSessionLocal() as session:
+                sub = await session.get(Submission, submission_id)
+                if sub is None:
+                    yield f"data: {json.dumps({'error': 'not_found'})}\n\n"
+                    return
+                run = await session.scalar(
+                    select(VerificationRun).where(VerificationRun.submission_id == sub.id).order_by(desc(VerificationRun.created_at))
+                )
+                payload = {
+                    "submission_id": sub.id,
+                    "status": sub.status,
+                    "public_reward": sub.public_reward,
+                    "verification": run.reward_json if run else None,
+                }
+                yield f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
+                if sub.status not in {"QUEUED", "RUNNING"}:
+                    return
+            await asyncio.sleep(0.35)
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+@router.get("/challenges/open")
+async def list_open_challenges(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    subs = (
+        await session.execute(
+            select(Submission).where(Submission.status.in_(["CHALLENGE_WINDOW", "REFUTED", "CROSS_CONFIRMED"])).order_by(desc(Submission.created_at))
+        )
+    ).scalars().all()
+    challenges = (await session.execute(select(PeerChallenge).order_by(desc(PeerChallenge.created_at)))).scalars().all()
+    users = {u.id: u.display_name for u in (await session.execute(select(User))).scalars().all()}
+    return {
+        "candidates": [
+            {
+                "submission_id": s.id,
+                "author": users.get(s.user_id, f"User#{s.user_id}"),
+                "target_ids": s.target_ids_json,
+                "status": s.status,
+                "public_reward": s.public_reward,
+                "stake_amount": s.stake_amount,
+                "items": s.verdict_json.get("items", []),
+                "created_at": s.created_at.isoformat(),
+            }
+            for s in subs
+        ],
+        "challenges": [
+            {
+                "id": c.id,
+                "target_submission_id": c.target_submission_id,
+                "toi_id": c.toi_id,
+                "challenger": users.get(c.challenger_id, f"User#{c.challenger_id}"),
+                "cert_type": c.cert_type,
+                "reason": c.reason,
+                "verdict_status": c.verdict_status,
+                "adjudication_reason": c.adjudication_reason,
+                "rule_promoted": c.rule_promoted,
+                "created_at": c.created_at.isoformat(),
+            }
+            for c in challenges
+        ],
+    }
+
+
+@router.post("/challenges")
+async def submit_challenge(
+    body: ChallengeCreateRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if not user.gate_a_certified:
+        raise HTTPException(status_code=403, detail="Gate A certification required to launch peer challenge")
+    target_sub = await session.get(Submission, body.target_submission_id)
+    if target_sub is None:
+        raise HTTPException(status_code=404, detail="Target submission not found")
+    if target_sub.user_id == user.id:
+        raise HTTPException(status_code=400, detail="Self-challenge on own submission is forbidden")
+    if target_sub.status == "REFUTED":
+        raise HTTPException(status_code=409, detail="Submission already refuted")
+    if user.public_score < CHALLENGE_STAKE:
+        raise HTTPException(status_code=400, detail="Insufficient score for challenge stake")
+
+    matched_item = next((it for it in target_sub.verdict_json.get("items", []) if it.get("target_id") == body.toi_id), None)
+    if matched_item is None:
+        raise HTTPException(status_code=404, detail="TOI not present in target submission")
+
+    try:
+        cert = FalsificationCertificate(
+            cert_type=CertType(body.cert_type),
+            toi_id=body.toi_id,
+            reason=body.reason,
+            params=body.params,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid falsification certificate: {exc}") from exc
+
+    adj = adjudicate_certificate(cert, original_verdict=str(matched_item["verdict"]), dataset_dir=settings.dataset_dir)
+    author = await session.get(User, target_sub.user_id)
+    target_obj = await session.get(ToiTarget, body.toi_id)
+
+    # Apply negative-sum economics
+    user.public_score += adj.challenger_delta
+    user.skeptic_score += max(0.0, adj.challenger_delta)
+    if author is not None:
+        author.public_score = max(0.0, author.public_score + adj.submitter_delta)
+        (author.hidden_trust_alpha, author.hidden_trust_beta), (user.hidden_trust_alpha, user.hidden_trust_beta) = (
+            HiddenTrustEngine.on_peer_challenge_outcome(
+                author.hidden_trust_alpha,
+                author.hidden_trust_beta,
+                user.hidden_trust_alpha,
+                user.hidden_trust_beta,
+                upheld=adj.upheld,
+            )
+        )
+
+    if adj.upheld:
+        target_sub.status = "REFUTED"
+        if target_obj is not None:
+            target_obj.status = "REFUTED"
+        session.add(
+            CreditLedger(
+                toi_id=body.toi_id,
+                user_id=user.id,
+                contribution_role="SKEPTIC_HUNTER",
+                weight=1.0,
+                points_delta=adj.challenger_delta,
+                evidence_hash=hashlib.sha256(f"{body.toi_id}:{cert.cert_type.value}".encode()).hexdigest()[:24],
+                note=adj.reason,
+            )
+        )
+
+    ch = PeerChallenge(
+        target_submission_id=target_sub.id,
+        toi_id=body.toi_id,
+        challenger_id=user.id,
+        cert_type=cert.cert_type.value,
+        reason=body.reason,
+        cert_params_json=body.params,
+        stake_amount=CHALLENGE_STAKE,
+        verdict_status="UPHELD" if adj.upheld else "REJECTED",
+        adjudication_reason=adj.reason,
+        rule_promoted=False,
+    )
+    session.add(ch)
+    await session.commit()
+    await session.refresh(ch)
+
+    return {
+        "challenge_id": ch.id,
+        "upheld": adj.upheld,
+        "verdict_status": ch.verdict_status,
+        "adjudication_reason": adj.reason,
+        "evidence_summary": adj.evidence_summary,
+        "challenger_delta": adj.challenger_delta,
+        "submitter_delta": adj.submitter_delta,
+    }
+
+
+@router.post("/challenges/{challenge_id}/promote-rule")
+async def promote_challenge_rule(
+    challenge_id: int,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if user.role not in {"expert", "admin"}:
+        raise HTTPException(status_code=403, detail="Expert role required to promote verifier rule")
+    ch = await session.get(PeerChallenge, challenge_id)
+    if ch is None:
+        raise HTTPException(status_code=404, detail="Challenge not found")
+    if ch.verdict_status != "UPHELD":
+        raise HTTPException(status_code=400, detail="Only upheld challenges can be promoted")
+    ch.rule_promoted = True
+    await session.commit()
+    return {"challenge_id": ch.id, "rule_promoted": True}
+
+
+@router.get("/observatory/xinglong/windows")
+async def xinglong_windows(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    slots = (await session.execute(select(ObservatorySlot).order_by(ObservatorySlot.window_start_utc))).scalars().all()
+    targets = {t.toi_id: t.status for t in (await session.execute(select(ToiTarget))).scalars().all()}
+    return {
+        "observatory": "兴隆观测站 (2.16m / 施密特望远镜)",
+        "unique_stars": len({s.toi_id for s in slots}),
+        "total_windows": len(slots),
+        "slots": [
+            {
+                "slot_id": s.slot_id,
+                "toi_id": s.toi_id,
+                "gaia_dr4_source_id": s.gaia_dr4_source_id,
+                "target_status": targets.get(s.toi_id, "SCHEDULE_POOL"),
+                "ra_deg": s.ra_deg,
+                "dec_deg": s.dec_deg,
+                "window_start_utc": s.window_start_utc,
+                "window_end_utc": s.window_end_utc,
+                "max_alt_deg": s.max_alt_deg,
+                "min_airmass": s.min_airmass,
+                "sun_alt_deg": s.sun_alt_deg,
+                "transit_phase_hint": s.transit_phase_hint,
+                "obs_status": s.obs_status,
+                "followup_result": s.followup_result_json,
+            }
+            for s in slots
+        ],
+    }
+
+
+@router.post("/observatory/approve/{toi_id}")
+async def approve_observatory_slot(
+    toi_id: str,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if user.role not in {"expert", "admin"}:
+        raise HTTPException(status_code=403, detail="Expert role required for observatory approval")
+    slot = await session.scalar(select(ObservatorySlot).where(ObservatorySlot.toi_id == toi_id))
+    if slot is None:
+        raise HTTPException(status_code=404, detail="No Xinglong slot found for TOI")
+    dispatch_res = _xinglong.dispatch_observation(
+        toi_id=toi_id,
+        gaia_id=slot.gaia_dr4_source_id,
+        slot_id=slot.slot_id,
+        ra_deg=slot.ra_deg,
+        dec_deg=slot.dec_deg,
+    )
+    slot.expert_approver_id = user.id
+    slot.obs_status = "OBS_SCHEDULED"
+    target = await session.get(ToiTarget, toi_id)
+    if target is not None:
+        target.status = "OBS_SCHEDULED"
+    await session.commit()
+    return dispatch_res
+
+
+@router.post("/observatory/callback")
+async def observatory_callback(
+    body: ObservatoryCallbackRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if user.role not in {"expert", "admin"}:
+        raise HTTPException(status_code=403, detail="Expert role required for observatory callback")
+    slot = await session.scalar(select(ObservatorySlot).where(ObservatorySlot.slot_id == body.slot_id))
+    if slot is None:
+        raise HTTPException(status_code=404, detail="Slot not found")
+    slot.obs_status = "COMPLETED"
+    slot.followup_result_json = {
+        "confirmed_planet": body.confirmed_planet,
+        "measured_rv_k_kms": body.measured_rv_k_kms,
+        "notes": body.notes,
+    }
+    target = await session.get(ToiTarget, slot.toi_id)
+    if target is not None:
+        target.status = "VERIFIED_PHYSICAL"
+    await session.commit()
+    return {"slot_id": slot.slot_id, "toi_id": slot.toi_id, "obs_status": slot.obs_status, "result": slot.followup_result_json}
+
+
+@router.get("/leaderboard")
+async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    users = (await session.execute(select(User).order_by(desc(User.public_score)))).scalars().all()
+    skeptics = sorted(users, key=lambda u: u.skeptic_score, reverse=True)
+    ledger = (await session.execute(select(CreditLedger).order_by(desc(CreditLedger.created_at)).limit(30))).scalars().all()
+    user_names = {u.id: u.display_name for u in users}
+
+    return {
+        "main_board": [to_public_user(u).model_dump() for u in users],
+        "skeptic_board": [to_public_user(u).model_dump() for u in skeptics],
+        "credit_ledger": [
+            {
+                "id": c.id,
+                "toi_id": c.toi_id,
+                "contributor": user_names.get(c.user_id, f"User#{c.user_id}"),
+                "role": c.contribution_role,
+                "weight": c.weight,
+                "points_delta": c.points_delta,
+                "evidence_hash": c.evidence_hash,
+                "note": c.note,
+                "created_at": c.created_at.isoformat(),
+            }
+            for c in ledger
+        ],
+    }

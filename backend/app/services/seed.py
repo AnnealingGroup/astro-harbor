@@ -1,0 +1,355 @@
+"""Idempotent startup seed loading demo accounts, TOI targets, TOI-3793.01 benchmark, and open challenge."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.config import settings
+from backend.app.db.models import (
+    ApiKey,
+    CreditLedger,
+    ObservatorySlot,
+    Submission,
+    Task,
+    ToiTarget,
+    User,
+    VerificationRun,
+    WeeklyBatch,
+)
+from backend.app.services.storage import LocalArtifactStore
+
+
+def hash_api_key(raw_key: str) -> str:
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+async def seed_initial_data(session: AsyncSession) -> None:
+    existing_task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
+    if existing_task is not None:
+        return
+
+    ds_dir = settings.dataset_dir
+    pub_dir = ds_dir / "public"
+    if not (pub_dir / "toi_catalog_batch_01.parquet").exists():
+        from data_registry.build_demo_dataset import build_dataset
+
+        build_dataset(ds_dir.parent, seed=42)
+
+    # 1. Demo Users (contestant, skeptic, expert)
+    u_contestant = User(
+        handle="demo_explorer",
+        display_name="林栖（天文爱好者 + Agent）",
+        role="contestant",
+        hidden_trust_alpha=6.0,
+        hidden_trust_beta=1.0,
+        gate_a_certified=True,
+        public_score=840.0,
+        skeptic_score=40.0,
+    )
+    u_skeptic = User(
+        handle="demo_skeptic",
+        display_name="沈星（猎假侦探）",
+        role="skeptic",
+        hidden_trust_alpha=8.0,
+        hidden_trust_beta=1.0,
+        gate_a_certified=True,
+        public_score=760.0,
+        skeptic_score=320.0,
+    )
+    u_expert = User(
+        handle="naoc_expert",
+        display_name="张研究员（兴隆台值班专家）",
+        role="expert",
+        hidden_trust_alpha=15.0,
+        hidden_trust_beta=1.0,
+        gate_a_certified=True,
+        public_score=1200.0,
+        skeptic_score=180.0,
+    )
+    u_alt = User(
+        handle="nova_agent",
+        display_name="Nova-42（自动化智能体）",
+        role="contestant",
+        hidden_trust_alpha=3.0,
+        hidden_trust_beta=2.0,
+        gate_a_certified=True,
+        public_score=620.0,
+        skeptic_score=0.0,
+    )
+    session.add_all([u_contestant, u_skeptic, u_expert, u_alt])
+    await session.flush()
+
+    for user, raw_token, agent_type in [
+        (u_contestant, "astro_demo_contestant_key", "openclaw"),
+        (u_skeptic, "astro_demo_skeptic_key", "codex"),
+        (u_expert, "astro_demo_expert_key", "cli"),
+        (u_alt, "astro_demo_nova_key", "openclaw"),
+    ]:
+        session.add(
+            ApiKey(
+                user_id=user.id,
+                key_hash=hash_api_key(raw_token),
+                key_prefix=raw_token[:16],
+                agent_type=agent_type,
+            )
+        )
+
+    # 2. Task & Weekly Batch
+    task = Task(
+        slug="gaia-toi-vetting-v1",
+        title="《Gaia.AI 寻找新行星》— TESS 5,322 悬案多源排假与复核",
+        harbor_toml_json={"id": "gaia-toi-vetting-v1", "mode": "artifact", "l1_pass_threshold": 0.75},
+        data_version_sha256="1.0.0-demo",
+        is_active=True,
+    )
+    session.add(task)
+    await session.flush()
+
+    now = datetime.now(timezone.utc)
+    batch = WeeklyBatch(
+        task_id=task.id,
+        batch_code="week_01",
+        title="第 1 周长尾悬案包（含 TOI-3793.01 示范标杆与 19 颗待查 TOI）",
+        release_at=now - timedelta(days=1),
+        challenge_close_at=now + timedelta(days=2),
+        target_count=20,
+    )
+    session.add(batch)
+    await session.flush()
+
+    # 3. Load 20 TOI Targets
+    cat_df = pd.read_parquet(pub_dir / "toi_catalog_batch_01.parquet")
+    for _, row in cat_df.iterrows():
+        tid = str(row["toi_id"])
+        status = "UNCLAIMED"
+        if tid == "TOI-3793.01":
+            status = "CROSS_CONFIRMED"
+        elif tid in {"TOI-4108.01", "TOI-4101.01"}:
+            status = "CHALLENGE_WINDOW"
+        elif tid == "TOI-4102.01":
+            status = "EXPERT_APPROVED"
+        session.add(
+            ToiTarget(
+                toi_id=tid,
+                gaia_dr4_source_id=str(row["gaia_dr4_source_id"]),
+                batch_id=batch.id,
+                ra_deg=float(row["ra_deg"]),
+                dec_deg=float(row["dec_deg"]),
+                tess_period_days=float(row["tess_period_days"]),
+                tess_t0_bjd=float(row["tess_t0_bjd"]),
+                tess_depth_ppm=float(row["tess_depth_ppm"]),
+                tmag=float(row["tmag"]),
+                gaia_gmag=float(row["gaia_gmag"]),
+                exofop_spec_count=int(row["exofop_spec_count"]),
+                lamost_n_nights=int(row["lamost_n_nights"]),
+                available_sources=json.loads(str(row["available_sources"])),
+                is_demo_benchmark=bool(row["is_demo_benchmark"]),
+                status=status,
+            )
+        )
+
+    # 4. Seed Xinglong 36 stars / 44 windows
+    xl_df = pd.read_parquet(pub_dir / "xinglong_schedule_week01.parquet")
+    for _, xrow in xl_df.iterrows():
+        session.add(
+            ObservatorySlot(
+                slot_id=str(xrow["slot_id"]),
+                toi_id=str(xrow["toi_id"]),
+                gaia_dr4_source_id=str(xrow["gaia_dr4_source_id"]),
+                observatory=str(xrow["observatory"]),
+                ra_deg=float(xrow["ra_deg"]),
+                dec_deg=float(xrow["dec_deg"]),
+                window_start_utc=str(xrow["window_start_utc"]),
+                window_end_utc=str(xrow["window_end_utc"]),
+                max_alt_deg=float(xrow["max_alt_deg"]),
+                min_airmass=float(xrow["min_airmass"]),
+                sun_alt_deg=float(xrow["sun_alt_deg"]),
+                transit_phase_hint=str(xrow["transit_phase_hint"]),
+                obs_status="AVAILABLE",
+            )
+        )
+
+    # 5. Seed initial verified submission on TOI-3793.01 + 2 open 72h challengeable candidates
+    store = LocalArtifactStore(settings.artifacts_dir)
+    oracle_src = Path(__file__).resolve().parents[3] / "tasks" / "gaia-toi-vetting-v1" / "solution" / "oracle_reproduce.py"
+    oracle_bytes = oracle_src.read_bytes() if oracle_src.exists() else b"# oracle\n"
+    script_path = store.save_bytes("seed/oracle_reproduce.py", oracle_bytes)
+
+    sub_3793 = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_contestant.id,
+        track="gate_b",
+        submission_type="PRIMARY",
+        target_ids_json=["TOI-3793.01"],
+        verdict_json={
+            "identity": {"task_id": "gaia-toi-vetting-v1", "batch_id": "week_01", "data_version_sha256": "1.0.0-demo", "submitter_type": "human_plus_agent"},
+            "denominator": {"n_input": 1, "n_valid": 1, "n_inconclusive": 0, "n_planet_candidate": 0, "n_false_positive": 1},
+            "items": [
+                {
+                    "target_id": "TOI-3793.01",
+                    "gaia_dr4_source_id": "4660123456789012345",
+                    "verdict": "FP_EB",
+                    "confidence": 0.96,
+                    "measurements": {
+                        "tess_period_days": 4.215,
+                        "tess_odd_even_diff_ppm": 185.0,
+                        "gaia_rv_semi_amp_kms": 28.4,
+                        "gaia_rv_n_epochs": 17,
+                        "lamost_delta_rv_kms": 54.2,
+                        "lamost_n_nights": 21,
+                        "neighbor_blend_risk": 0.04,
+                    },
+                    "evidence": {
+                        "rejection_or_support_reason": "Gaia DR4 17次径向速度测量呈现 K≈28.4 km/s 大幅周期性摆动（对应伴星质量远超行星上限），LAMOST DR11 21夜光谱独立复现 ΔRV≈54 km/s，确认为恒星食双星假阳性。",
+                        "data_sources_used": ["TESS", "Gaia_DR4", "LAMOST_DR11"],
+                        "diagnostic_plot_relpath": None,
+                    },
+                }
+            ],
+            "provenance": {"script_sha256": hashlib.sha256(oracle_bytes).hexdigest(), "random_seed": 42},
+        },
+        script_uri=str(script_path),
+        stake_amount=100.0,
+        status="CROSS_CONFIRMED",
+        public_reward=0.98,
+    )
+    # Intentionally flawed submission on TOI-4108.01 (missed 4.2" bright neighbor!) for Peer Attack live demo
+    sub_4108_flawed = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_alt.id,
+        track="gate_b",
+        submission_type="PRIMARY",
+        target_ids_json=["TOI-4108.01"],
+        verdict_json={
+            "identity": {"task_id": "gaia-toi-vetting-v1", "batch_id": "week_01", "data_version_sha256": "1.0.0-demo", "submitter_type": "automated_agent"},
+            "denominator": {"n_input": 1, "n_valid": 1, "n_inconclusive": 0, "n_planet_candidate": 1, "n_false_positive": 0},
+            "items": [
+                {
+                    "target_id": "TOI-4108.01",
+                    "gaia_dr4_source_id": "9567890123456789015",
+                    "verdict": "PC_PRIORITY",
+                    "confidence": 0.86,
+                    "measurements": {
+                        "tess_period_days": 4.550,
+                        "tess_odd_even_diff_ppm": 32.0,
+                        "gaia_rv_semi_amp_kms": 0.22,
+                        "gaia_rv_n_epochs": 8,
+                        "lamost_delta_rv_kms": None,
+                        "lamost_n_nights": 0,
+                        "neighbor_blend_risk": 0.12,
+                    },
+                    "evidence": {
+                        "rejection_or_support_reason": "Gaia RV 摆动较低且 TESS 周期稳定，暂判为高优先行星候选（未充分检查 10 角秒内亮邻星稀释）。",
+                        "data_sources_used": ["TESS", "Gaia_DR4"],
+                        "diagnostic_plot_relpath": None,
+                    },
+                }
+            ],
+            "provenance": {"script_sha256": hashlib.sha256(oracle_bytes).hexdigest(), "random_seed": 42},
+        },
+        script_uri=str(script_path),
+        stake_amount=100.0,
+        status="CHALLENGE_WINDOW",
+        public_reward=0.82,
+    )
+    sub_4101_pc = Submission(
+        task_id=task.id,
+        batch_id=batch.id,
+        user_id=u_contestant.id,
+        track="gate_b",
+        submission_type="PRIMARY",
+        target_ids_json=["TOI-4101.01"],
+        verdict_json={
+            "identity": {"task_id": "gaia-toi-vetting-v1", "batch_id": "week_01", "data_version_sha256": "1.0.0-demo", "submitter_type": "human_plus_agent"},
+            "denominator": {"n_input": 1, "n_valid": 1, "n_inconclusive": 0, "n_planet_candidate": 1, "n_false_positive": 0},
+            "items": [
+                {
+                    "target_id": "TOI-4101.01",
+                    "gaia_dr4_source_id": "3412987654321098765",
+                    "verdict": "PC_PRIORITY",
+                    "confidence": 0.91,
+                    "measurements": {
+                        "tess_period_days": 3.842,
+                        "tess_odd_even_diff_ppm": 24.0,
+                        "gaia_rv_semi_amp_kms": 0.14,
+                        "gaia_rv_n_epochs": 14,
+                        "lamost_delta_rv_kms": 1.85,
+                        "lamost_n_nights": 8,
+                        "neighbor_blend_risk": 0.0,
+                    },
+                    "evidence": {
+                        "rejection_or_support_reason": "TESS 奇偶食深一致，Gaia 14次 RV 与 LAMOST 8夜光谱均未见大振幅双星摆动，10角秒内无亮邻星干扰，建议优先跟进。",
+                        "data_sources_used": ["TESS", "Gaia_DR4", "LAMOST_DR11"],
+                        "diagnostic_plot_relpath": None,
+                    },
+                }
+            ],
+            "provenance": {"script_sha256": hashlib.sha256(oracle_bytes).hexdigest(), "random_seed": 42},
+        },
+        script_uri=str(script_path),
+        stake_amount=100.0,
+        status="CHALLENGE_WINDOW",
+        public_reward=0.93,
+    )
+    session.add_all([sub_3793, sub_4108_flawed, sub_4101_pc])
+    await session.flush()
+
+    session.add_all(
+        [
+            VerificationRun(
+                submission_id=sub_3793.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.96,
+                l2_flags=[],
+                reward_json={"reward": 0.98, "passed": True, "tier": "L2_GATE_B_VERIFIED"},
+                duration_sec=2.14,
+            ),
+            VerificationRun(
+                submission_id=sub_4108_flawed.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.82,
+                l2_flags=[],
+                reward_json={"reward": 0.82, "passed": True, "tier": "L2_GATE_B_VERIFIED"},
+                duration_sec=1.65,
+            ),
+            VerificationRun(
+                submission_id=sub_4101_pc.id,
+                sandbox_mode="docker",
+                l0_passed=True,
+                l1_score=0.93,
+                l2_flags=[],
+                reward_json={"reward": 0.93, "passed": True, "tier": "L2_GATE_B_VERIFIED"},
+                duration_sec=1.92,
+            ),
+            CreditLedger(
+                toi_id="TOI-3793.01",
+                user_id=u_contestant.id,
+                contribution_role="DISCOVERER",
+                weight=0.7,
+                points_delta=120.0,
+                evidence_hash=hashlib.sha256(b"TOI-3793.01-primary").hexdigest()[:24],
+                note="TOI-3793.01 标准示范排假（Gaia 17 RV + LAMOST 21 夜独立复核）",
+            ),
+            CreditLedger(
+                toi_id="TOI-3793.01",
+                user_id=u_skeptic.id,
+                contribution_role="CROSS_VERIFIER",
+                weight=0.3,
+                points_delta=60.0,
+                evidence_hash=hashlib.sha256(b"TOI-3793.01-cross").hexdigest()[:24],
+                note="独立跨队复跑确认 TOI-3793.01 食双星结论",
+            ),
+        ]
+    )
+    await session.commit()

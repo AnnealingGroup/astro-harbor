@@ -1,0 +1,33 @@
+version = "1.0"
+
+[metadata]
+id = "gaia-toi-vetting-v1"
+title = "Gaia.AI 寻找新行星 — TESS 未确认 TOI 多源排假与复核"
+track = "main_toi_vetting"
+difficulty = "medium"
+data_release = "Gaia DR4 + LAMOST DR11 + TESS"
+tags = ["exoplanet", "tess", "gaia-dr4", "lamost", "vetting"]
+
+[environment]
+build_timeout_sec = 600
+cpus = 2
+memory_mb = 4096
+network_mode = "none"
+
+[agent]
+timeout_sec = 1800
+
+[verifier]
+environment_mode = "separate"
+timeout_sec = 300
+cpus = 2
+memory_mb = 4096
+
+[astro]
+mode = "artifact"
+tiers = ["L0_REPRO", "L1_BLIND_SCIENCE", "L2_TRACESCORE", "L3_PEER_ATTACK", "L4_XINGLONG_VAAS"]
+require_denominator_accounting = true
+id_dtype = "string"
+repro_numeric_tol = 0.5
+l1_pass_threshold = 0.75
+

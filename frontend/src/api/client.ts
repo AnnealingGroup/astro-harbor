@@ -1,0 +1,211 @@
+export interface PublicUser {
+  id: number;
+  handle: string;
+  display_name: string;
+  role: string;
+  gate_a_certified: boolean;
+  public_score: number;
+  skeptic_score: number;
+}
+
+export interface FunnelOverview {
+  macro_tess_total: number;
+  auto_screened_10pct: number;
+  longtail_complex_pool: number;
+  gaia_dr4_new_clues: number;
+  lamost_dr11_covered: number;
+  exofop_zero_spec_in_lamost: number;
+  xinglong_weekly_stars: number;
+  xinglong_weekly_windows: number;
+  batch_status_breakdown: Record<string, number>;
+  open_challenges_count: number;
+  upheld_challenges_count: number;
+}
+
+export interface ToiSummary {
+  toi_id: string;
+  gaia_dr4_source_id: string;
+  ra_deg: number;
+  dec_deg: number;
+  tess_period_days: number;
+  tess_depth_ppm: number;
+  tmag: number;
+  gaia_gmag: number;
+  exofop_spec_count: number;
+  lamost_n_nights: number;
+  available_sources: string[];
+  is_demo_benchmark: boolean;
+  status: string;
+}
+
+export interface ToiDossier {
+  target: ToiSummary & { tess_t0_bjd: number };
+  tess_folded: {
+    odd: [number, number][];
+    even: [number, number][];
+  };
+  gaia_dr4: {
+    meta: {
+      nss_solution_type?: string;
+      nss_period_days?: number | null;
+      rv_semi_amp_kms?: number | null;
+      rv_n_epochs?: number;
+      ruwe?: number;
+      dr4_dr3_new_clue?: boolean;
+    };
+    rv_epochs: { mjd: number; phase: number; rv_kms: number; rv_err_kms: number }[];
+    neighbors: { neighbor_gaia_id: string; sep_arcsec: number; delta_gmag: number }[];
+  };
+  lamost_nights: {
+    obsid: string;
+    mjd: number;
+    phase: number;
+    rv_kms: number;
+    rv_err_kms: number;
+    snr: number;
+    quality_flag: string;
+  }[];
+  submissions: {
+    id: number;
+    user_id: number;
+    track: string;
+    submission_type: string;
+    status: string;
+    public_reward: number;
+    verdict_item: any;
+    created_at: string;
+  }[];
+  observatory_slots: {
+    slot_id: string;
+    window_start_utc: string;
+    window_end_utc: string;
+    min_airmass: number;
+    max_alt_deg: number;
+    obs_status: string;
+  }[];
+}
+
+const API_BASE = "/api/v1";
+
+async function reqJson<T>(path: string, init?: RequestInit, apiKey?: string): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (apiKey) {
+    headers.set("Authorization", `Bearer ${apiKey}`);
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(errText || `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  demoSwitch: (role: "contestant" | "skeptic" | "expert") =>
+    reqJson<{ user: PublicUser; api_key: string }>("/auth/demo-switch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
+    }),
+  getSkillMd: async () => {
+    const res = await fetch(`${API_BASE}/skill.md`);
+    return res.text();
+  },
+  getFunnel: () => reqJson<FunnelOverview>("/overview/funnel"),
+  getTargets: () => reqJson<ToiSummary[]>("/targets"),
+  getDossier: (toiId: string) => reqJson<ToiDossier>(`/targets/${encodeURIComponent(toiId)}/dossier`),
+  getLamostSpectrum: (toiId: string, obsid: string) =>
+    reqJson<{ toi_id: string; obsid: string; points: [number, number][] }>(
+      `/targets/${encodeURIComponent(toiId)}/lamost/${encodeURIComponent(obsid)}`
+    ),
+  claimBatch: (batchId: number, toiIds: string[] | null, track: string, apiKey: string) =>
+    reqJson<any>(
+      `/batches/${batchId}/claim`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ track, toi_ids: toiIds, limit: 3 }),
+      },
+      apiKey
+    ),
+  submitFiles: async (
+    track: "gate_a" | "gate_b",
+    verdictObj: unknown,
+    scriptText: string,
+    apiKey: string
+  ) => {
+    const fd = new FormData();
+    fd.append("track", track);
+    fd.append("batch_id", "1");
+    fd.append("submission_type", "PRIMARY");
+    fd.append("verdict_file", new Blob([JSON.stringify(verdictObj, null, 2)], { type: "application/json" }), "verdict.json");
+    fd.append("script_file", new Blob([scriptText], { type: "text/x-python" }), "reproduce.py");
+    return reqJson<{ submission_id: number; status: string; track: string; stream_token: string }>(
+      "/submissions",
+      { method: "POST", body: fd },
+      apiKey
+    );
+  },
+  streamSubmission: async (
+    submissionId: number,
+    apiKey: string,
+    onEvent: (evt: { submission_id: number; status: string; public_reward: number; verification: any }) => void
+  ) => {
+    const res = await fetch(`${API_BASE}/submissions/${submissionId}/stream`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok || !res.body) {
+      throw new Error(`Stream error HTTP ${res.status}`);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          const parsed = JSON.parse(line.slice(6));
+          onEvent(parsed);
+          if (parsed.status && parsed.status !== "QUEUED" && parsed.status !== "RUNNING") {
+            return;
+          }
+        }
+      }
+    }
+  },
+  getChallenges: () => reqJson<{ candidates: any[]; challenges: any[] }>("/challenges/open"),
+  submitChallenge: (
+    payload: { target_submission_id: number; toi_id: string; cert_type: string; reason: string; params: Record<string, any> },
+    apiKey: string
+  ) =>
+    reqJson<any>(
+      "/challenges",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      apiKey
+    ),
+  promoteRule: (challengeId: number, apiKey: string) =>
+    reqJson<any>(`/challenges/${challengeId}/promote-rule`, { method: "POST" }, apiKey),
+  getXinglongWindows: () => reqJson<{ observatory: string; unique_stars: number; total_windows: number; slots: any[] }>("/observatory/xinglong/windows"),
+  approveXinglong: (toiId: string, apiKey: string) =>
+    reqJson<any>(`/observatory/approve/${encodeURIComponent(toiId)}`, { method: "POST" }, apiKey),
+  callbackXinglong: (payload: { slot_id: string; confirmed_planet: boolean; measured_rv_k_kms: number; notes: string }, apiKey: string) =>
+    reqJson<any>(
+      "/observatory/callback",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      apiKey
+    ),
+  getLeaderboard: () => reqJson<{ main_board: PublicUser[]; skeptic_board: PublicUser[]; credit_ledger: any[] }>("/leaderboard"),
+};
+
