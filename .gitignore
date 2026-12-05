@@ -36,10 +36,12 @@ logs/
 data_registry/*/cache/
 data_registry/*/public/
 data_registry/*/blind_oracle/
+datasets/*/*/tests/ground_truth.json
 *.parquet
 *.fits
 
 # Docker & OS
 docker_volumes/
 .DS_Store
+*.tsbuildinfo
 Thumbs.db

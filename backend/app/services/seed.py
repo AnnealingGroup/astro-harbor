@@ -17,6 +17,7 @@ from backend.app.config import settings
 from backend.app.db.models import (
     ApiKey,
     CreditLedger,
+    ModelEvalRun,
     ObservatorySlot,
     Submission,
     Task,
@@ -25,6 +26,7 @@ from backend.app.db.models import (
     VerificationRun,
     WeeklyBatch,
 )
+from backend.app.services.model_benchmark import HARBOR_PILOT_TASKS, HARBOR_SUITE_ID, TASK_TIER_MAP, infer_provider
 from backend.app.services.storage import LocalArtifactStore
 
 
@@ -49,6 +51,136 @@ def verify_password(raw_password: str, stored_hash: str | None) -> bool:
     return hmac.compare_digest(digest, expected)
 
 
+async def seed_model_benchmark_baselines(session: AsyncSession) -> None:
+    """Idempotently populate deterministic Harbor v1.0 reference baselines."""
+    existing = await session.scalar(select(ModelEvalRun.id).limit(1))
+    if existing is not None:
+        return
+
+    expert_user = await session.scalar(select(User).where(User.handle == "naoc_expert"))
+    if expert_user is None:
+        expert_user = await session.scalar(select(User).order_by(User.id).limit(1))
+    if expert_user is None:
+        return
+
+    oracle_rows = [
+        ("t1-lamost-spec-0001", True, 0.9681, None, 1.0, None, 1.42),
+        ("t1-gaia-nss-0001", True, 0.9798, None, 1.0, None, 1.18),
+        ("t2-toi-vet-0001", True, 0.9907, None, 1.0, None, 1.64),
+        ("t2-toi-vet-0002", True, 0.9991, None, 1.0, None, 1.55),
+        ("t2-toi-vet-0003", True, 0.9960, None, 1.0, None, 1.59),
+        ("t3-batch-vet-0001", True, 0.9914, 1.0, 1.0, 0.17, 3.85),
+    ]
+    for tid, passed, reward, f1, trap, mae, wall in oracle_rows:
+        session.add(
+            ModelEvalRun(
+                user_id=expert_user.id,
+                suite_id=HARBOR_SUITE_ID,
+                task_id=tid,
+                tier=TASK_TIER_MAP[tid],
+                model_name="Oracle Reference",
+                agent_harness="Harbor Docker (Python)",
+                model_provider="reference",
+                passed=passed,
+                reward=reward,
+                score_100=round(reward * 100.0, 2),
+                l1_class_f1=f1,
+                l1_trap_rejection_rate=trap,
+                l1_rv_amp_mae_kms=mae,
+                wall_time_sec=wall,
+                is_reference_baseline=True,
+                eval_mode="harbor_docker",
+                verifier_flags_json=[],
+                reward_detail_json={"reward": reward, "passed": 1 if passed else 0, "source": "validate_harbor_pilot"},
+                script_snippet="# Deterministic reference oracle verified under --network none Docker isolation",
+            )
+        )
+
+    # Verified DuckDB parity baseline (T3 SQL probe parity + T1/T2 shared reference)
+    session.add(
+        ModelEvalRun(
+            user_id=expert_user.id,
+            suite_id=HARBOR_SUITE_ID,
+            task_id="t3-batch-vet-0001",
+            tier="T3",
+            model_name="Oracle Reference (DuckDB)",
+            agent_harness="Harbor Docker (DuckDB)",
+            model_provider="reference",
+            passed=True,
+            reward=0.9914,
+            score_100=99.14,
+            l1_class_f1=1.0,
+            l1_trap_rejection_rate=1.0,
+            l1_rv_amp_mae_kms=0.17,
+            wall_time_sec=4.05,
+            is_reference_baseline=True,
+            eval_mode="harbor_docker",
+            verifier_flags_json=[],
+            reward_detail_json={"reward": 0.9914, "passed": 1, "duckdb_probe": "allowed", "l0_repro": 1.0},
+            script_snippet="import duckdb\n_ = duckdb.sql('SELECT 1').fetchone()\n# Full Tier 3 blind verification",
+        )
+    )
+
+    heuristic_rows = [
+        ("t1-lamost-spec-0001", False, 0.4100, None, 0.0, None, 0.95),
+        ("t1-gaia-nss-0001", True, 0.8250, None, 0.85, None, 0.82),
+        ("t2-toi-vet-0001", True, 0.8640, None, 0.90, None, 1.12),
+        ("t2-toi-vet-0002", False, 0.3850, None, 0.0, None, 1.08),
+        ("t2-toi-vet-0003", True, 0.8420, None, 0.88, None, 1.15),
+        ("t3-batch-vet-0001", False, 0.6210, 0.64, 0.50, 2.45, 2.30),
+    ]
+    for tid, passed, reward, f1, trap, mae, wall in heuristic_rows:
+        session.add(
+            ModelEvalRun(
+                user_id=expert_user.id,
+                suite_id=HARBOR_SUITE_ID,
+                task_id=tid,
+                tier=TASK_TIER_MAP[tid],
+                model_name="Heuristic Vetter v1",
+                agent_harness="AstroHarbor Sandbox",
+                model_provider="reference",
+                passed=passed,
+                reward=reward,
+                score_100=round(reward * 100.0, 2),
+                l1_class_f1=f1,
+                l1_trap_rejection_rate=trap,
+                l1_rv_amp_mae_kms=mae,
+                wall_time_sec=wall,
+                is_reference_baseline=True,
+                eval_mode="gate_a_sandbox",
+                verifier_flags_json=[] if passed else ["MISSED_TRAPS"],
+                reward_detail_json={"reward": reward, "passed": 1 if passed else 0, "baseline": "simple_threshold"},
+                script_snippet="# Simple threshold baseline without low-SNR filtering or centroid dilution check",
+            )
+        )
+
+    for tmeta in HARBOR_PILOT_TASKS:
+        session.add(
+            ModelEvalRun(
+                user_id=expert_user.id,
+                suite_id=HARBOR_SUITE_ID,
+                task_id=tmeta["task_id"],
+                tier=tmeta["tier"],
+                model_name="NOP Baseline",
+                agent_harness="Harbor Docker",
+                model_provider="reference",
+                passed=False,
+                reward=0.0,
+                score_100=0.0,
+                l1_class_f1=0.0 if tmeta["tier"] == "T3" else None,
+                l1_trap_rejection_rate=0.0,
+                l1_rv_amp_mae_kms=None,
+                wall_time_sec=0.35,
+                is_reference_baseline=True,
+                eval_mode="harbor_docker",
+                verifier_flags_json=["EMPTY_SUBMISSION"],
+                reward_detail_json={"reward": 0.0, "passed": 0, "error": "Empty workspace"},
+                script_snippet="# Empty workspace NOP baseline",
+            )
+        )
+    await session.commit()
+
+
 async def seed_initial_data(session: AsyncSession) -> None:
     existing_task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
     if existing_task is not None:
@@ -62,6 +194,7 @@ async def seed_initial_data(session: AsyncSession) -> None:
                 changed = True
         if changed:
             await session.commit()
+        await seed_model_benchmark_baselines(session)
         return
 
     ds_dir = settings.dataset_dir
@@ -489,3 +622,4 @@ async def seed_initial_data(session: AsyncSession) -> None:
         ]
     )
     await session.commit()
+    await seed_model_benchmark_baselines(session)

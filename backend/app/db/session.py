@@ -27,6 +27,9 @@ async def init_db() -> None:
         for stmt in (
             "ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)",
             "ALTER TABLE api_keys ADD COLUMN is_active BOOLEAN DEFAULT 1",
+            "ALTER TABLE submissions ADD COLUMN model_name VARCHAR(96)",
+            "ALTER TABLE submissions ADD COLUMN agent_harness VARCHAR(96)",
+            "ALTER TABLE submissions ADD COLUMN model_provider VARCHAR(32)",
         ):
             try:
                 await conn.execute(text(stmt))

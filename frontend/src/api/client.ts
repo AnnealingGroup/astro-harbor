@@ -51,6 +51,108 @@ export interface LeaderboardPayload {
   credit_ledger: any[];
 }
 
+export interface HarborTaskMeta {
+  task_id: string;
+  tier: string;
+  title: string;
+  difficulty: string;
+  max_score: number;
+}
+
+export interface ModelTaskBreakdown {
+  task_id: string;
+  tier: string;
+  title: string;
+  best_score: number;
+  passed: boolean;
+  attempts: number;
+  best_run_id: number | null;
+  avg_wall_sec: number;
+}
+
+export interface ModelBenchmarkEntry {
+  id: string;
+  label: string;
+  model: string;
+  harness: string;
+  provider: string;
+  models: string[];
+  harnesses: string[];
+  rank: number;
+  index_score: number;
+  sum_best: number;
+  tasks_solved: number;
+  tasks_total: number;
+  mean_score: number;
+  trap_rejection_pct: number;
+  pass_rate_pct: number;
+  avg_wall_sec: number;
+  passed_runs: number;
+  total_runs: number;
+  distinct_authors: number;
+  passing_authors: number;
+  is_reference_baseline: boolean;
+  eval_modes: string[];
+  tier_scores: Record<string, number>;
+  task_breakdown: ModelTaskBreakdown[];
+  best_run_id: number | null;
+  best_task_id: string | null;
+  best_task_score: number;
+  authors: string[];
+}
+
+export interface ModelBenchmarkPayload {
+  suite_id: string;
+  tasks_total: number;
+  task_catalog: HarborTaskMeta[];
+  labeled_runs: number;
+  unlabeled_runs: number;
+  total_runs: number;
+  by_pair: ModelBenchmarkEntry[];
+  by_model: ModelBenchmarkEntry[];
+  by_harness: ModelBenchmarkEntry[];
+  recent_runs: {
+    id: number;
+    task_id: string;
+    tier: string;
+    model_name: string;
+    agent_harness: string;
+    model_provider: string;
+    passed: boolean;
+    score_100: number;
+    wall_time_sec: number;
+    is_reference_baseline: boolean;
+    eval_mode: string;
+    author: string;
+    created_at: string;
+  }[];
+}
+
+export interface ModelEvalRunDetail {
+  id: number;
+  suite_id: string;
+  task_id: string;
+  tier: string;
+  model_name: string;
+  agent_harness: string;
+  model_provider: string;
+  passed: boolean;
+  reward: number;
+  score_100: number;
+  l1_class_f1: number | null;
+  l1_trap_rejection_rate: number | null;
+  l1_rv_amp_mae_kms: number | null;
+  wall_time_sec: number;
+  token_usage: number | null;
+  is_reference_baseline: boolean;
+  eval_mode: string;
+  verifier_flags: string[];
+  reward_detail: Record<string, any>;
+  script_snippet: string | null;
+  author: string;
+  created_at: string;
+}
+
 export interface StreamSubmissionEvent {
   submission_id: number;
   track?: string;
@@ -197,12 +299,19 @@ export const api = {
     track: "gate_a" | "gate_b",
     verdictObj: unknown,
     scriptText: string,
-    apiKey: string
+    apiKey: string,
+    meta?: { modelName?: string; agentHarness?: string }
   ) => {
     const fd = new FormData();
     fd.append("track", track);
     fd.append("batch_id", "1");
     fd.append("submission_type", "PRIMARY");
+    if (meta?.modelName?.trim()) {
+      fd.append("model_name", meta.modelName.trim());
+    }
+    if (meta?.agentHarness?.trim()) {
+      fd.append("agent_harness", meta.agentHarness.trim());
+    }
     fd.append("verdict_file", new Blob([JSON.stringify(verdictObj, null, 2)], { type: "application/json" }), "verdict.json");
     fd.append("script_file", new Blob([scriptText], { type: "text/x-python" }), "reproduce.py");
     return reqJson<{ submission_id: number; status: string; track: string; stream_token: string }>(
@@ -273,5 +382,38 @@ export const api = {
       apiKey
     ),
   getLeaderboard: () => reqJson<LeaderboardPayload>("/leaderboard"),
+  getModelBenchmark: (includeBaselines = true) =>
+    reqJson<ModelBenchmarkPayload>(`/model-benchmark?include_baselines=${includeBaselines ? "true" : "false"}`),
+  getModelEvalRun: (runId: number) => reqJson<ModelEvalRunDetail>(`/model-benchmark/runs/${runId}`),
+  uploadModelEvalRuns: (
+    payload: {
+      model_name: string;
+      agent_harness: string;
+      model_provider?: string;
+      eval_mode?: string;
+      runs: {
+        task_id: string;
+        passed: boolean;
+        reward: number;
+        score_100?: number;
+        l1_class_f1?: number;
+        l1_trap_rejection_rate?: number;
+        l1_rv_amp_mae_kms?: number;
+        wall_time_sec?: number;
+        token_usage?: number;
+        script_snippet?: string;
+      }[];
+    },
+    apiKey: string
+  ) =>
+    reqJson<{ created_ids: number[]; count: number }>(
+      "/model-benchmark/runs",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+      apiKey
+    ),
 };
 

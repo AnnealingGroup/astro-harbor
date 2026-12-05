@@ -149,6 +149,8 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   onCompleted,
 }) => {
   const [track, setTrack] = useState<"gate_a" | "gate_b">(initialTrack);
+  const [modelName, setModelName] = useState("");
+  const [agentHarness, setAgentHarness] = useState("");
   const [scriptText, setScriptText] = useState("");
   const [verdictText, setVerdictText] = useState("");
   const [loadingTemplate, setLoadingTemplate] = useState(false);
@@ -219,7 +221,10 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
     setErrMsg("");
     setStreamEvt({ submission_id: 0, track, status: "QUEUED", public_reward: 0 });
     try {
-      const created = await api.submitFiles(track, parsedVerdict, scriptText, apiKey);
+      const created = await api.submitFiles(track, parsedVerdict, scriptText, apiKey, {
+        modelName,
+        agentHarness,
+      });
       let finalEvt: StreamSubmissionEvent | null = null;
       await api.streamSubmission(created.submission_id, apiKey, (evt) => {
         finalEvt = evt;
@@ -312,6 +317,74 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
         </div>
 
         {/* File uploads & editable code/JSON */}
+        <div className="surface-panel grid gap-3 p-3.5 text-xs md:grid-cols-2">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="sub-model-name" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                模型名称（可选，用于模型评测榜）
+              </label>
+            </div>
+            <input
+              id="sub-model-name"
+              type="text"
+              value={modelName}
+              onChange={(e) => setModelName(e.target.value)}
+              placeholder="例如：Claude Opus 4 / Gemini 2.5 Pro"
+              className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
+              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {["Gemini 2.5 Pro", "Claude Opus 4", "GPT-5", "DeepSeek-R1", "Qwen3"].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setModelName(m)}
+                  className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
+                  style={{
+                    backgroundColor: modelName === m ? "var(--accent-soft)" : "var(--bg-elevated)",
+                    color: modelName === m ? "var(--accent-strong)" : "var(--ink-muted)",
+                  }}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="sub-agent-harness" className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+                Agent Harness（可选）
+              </label>
+            </div>
+            <input
+              id="sub-agent-harness"
+              type="text"
+              value={agentHarness}
+              onChange={(e) => setAgentHarness(e.target.value)}
+              placeholder="例如：Antigravity / Claude Code / Codex CLI"
+              className="w-full rounded-xl px-3 py-1.5 text-xs outline-none"
+              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {["Antigravity", "Claude Code", "Codex CLI", "OpenClaw"].map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  onClick={() => setAgentHarness(h)}
+                  className="interactive-btn rounded-full px-2 py-0.5 text-[10px]"
+                  style={{
+                    backgroundColor: agentHarness === h ? "var(--accent-soft)" : "var(--bg-elevated)",
+                    color: agentHarness === h ? "var(--accent-strong)" : "var(--ink-muted)",
+                  }}
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="grid gap-4 md:grid-cols-2">
           <div className="surface-panel space-y-2 p-3.5 text-xs">
             <div className="flex items-center justify-between">

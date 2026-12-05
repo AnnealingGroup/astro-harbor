@@ -435,3 +435,202 @@ async def test_unified_auth_register_login_and_key_lifecycle(tmp_path: Path) -> 
 
             revoked_me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_k_raw}"})
             assert revoked_me.status_code == 401
+
+
+def test_p0_peer_attack_blocks_fabricated_drift_and_clean_low_snr() -> None:
+    """Verify V1/V2 peer-attack guards reject self-reported drifts and clean-excluded low-SNR challenges."""
+    from verifier_engine.peer_attack import adjudicate_certificate
+    from verifier_engine.schemas import CertType, FalsificationCertificate
+
+    pub_dir = DATASET_DIR / "public"
+    lam_df = pd.read_parquet(pub_dir / "lamost_dr11_epochs.parquet")
+    gaia_df = pd.read_parquet(pub_dir / "gaia_dr4_astrometry_nss.parquet")
+    nb_df = pd.read_parquet(pub_dir / "gaia_dr4_neighbors.parquet")
+
+    # (a) Self-reported rv_drift_kms without valid server outlier_epoch_index / outlier_obsid must be REJECTED
+    sample_toi = str(gaia_df.iloc[0]["toi_id"])
+    fake_drift = FalsificationCertificate(
+        cert_type=CertType.CERT_REPRO_DRIFT,
+        toi_id=sample_toi,
+        reason="Claiming fabricated drift without pointing to a verifiable epoch index.",
+        params={"rv_drift_kms": 99.0, "flipped_verdict": "PC_PRIORITY"},
+    )
+    res_fake = adjudicate_certificate(fake_drift, "FP_EB", DATASET_DIR)
+    assert res_fake.upheld is False
+    assert "requires verifiable" in res_fake.reason
+
+    # (b) CERT_LOW_SNR_SPECTRUM against a clean submission that already excluded bad nights must be REJECTED
+    bad_rows = lam_df[(lam_df["snr"] < 8.0) | (lam_df["quality_flag"] != "GOOD")]
+    assert not bad_rows.empty
+    picked_bad = None
+    good_drv_val: float | None = None
+    for _, brow in bad_rows.iterrows():
+        t_lam = lam_df[lam_df["toi_id"].astype(str) == str(brow["toi_id"])]
+        good_only = t_lam[(t_lam["snr"] >= 8.0) & (t_lam["quality_flag"] == "GOOD")]
+        if len(good_only) >= 2:
+            g_drv = float(good_only["rv_kms"].max() - good_only["rv_kms"].min())
+            all_drv = float(t_lam["rv_kms"].max() - t_lam["rv_kms"].min())
+            if abs(all_drv - g_drv) >= 2.0:
+                picked_bad = brow
+                good_drv_val = g_drv
+                break
+    assert picked_bad is not None and good_drv_val is not None
+    clean_cert = FalsificationCertificate(
+        cert_type=CertType.CERT_LOW_SNR_SPECTRUM,
+        toi_id=str(picked_bad["toi_id"]),
+        reason="Challenging clean submission using an excluded low-SNR LAMOST spectrum.",
+        params={"obsid": str(picked_bad["obsid"])},
+    )
+    res_clean = adjudicate_certificate(
+        clean_cert,
+        "PC_PRIORITY",
+        DATASET_DIR,
+        original_measurements={"lamost_delta_rv_kms": good_drv_val},
+    )
+    assert res_clean.upheld is False
+    assert "already excluded" in res_clean.reason
+
+    # (c) CERT_FALSE_REJECTION upholds a falsely rejected low-K candidate with no NSS or blend
+    cat_df = pd.read_parquet(pub_dir / "toi_catalog_batch_01.parquet")
+    clean_candidate_toi = None
+    for _, grow in gaia_df.iterrows():
+        k_val = float(grow["rv_semi_amp_kms"]) if pd.notna(grow["rv_semi_amp_kms"]) else 0.0
+        if k_val < 1.5 and str(grow["nss_solution_type"]) == "NONE":
+            toi = str(grow["toi_id"])
+            depth = float(cat_df[cat_df["toi_id"].astype(str) == toi].iloc[0]["tess_depth_ppm"])
+            nbs = nb_df[nb_df["toi_id"].astype(str) == toi]
+            has_blend = False
+            for _, nb in nbs.iterrows():
+                if float(nb["sep_arcsec"]) <= 10.0:
+                    fr = 10.0 ** (-0.4 * float(nb["delta_gmag"]))
+                    if ((fr / (1.0 + fr)) * 1e6 * 0.5) / max(depth, 1.0) >= 0.75:
+                        has_blend = True
+            if not has_blend:
+                clean_candidate_toi = toi
+                break
+    assert clean_candidate_toi is not None
+    false_rej = FalsificationCertificate(
+        cert_type=CertType.CERT_FALSE_REJECTION,
+        toi_id=clean_candidate_toi,
+        reason="Target has low RV semi-amplitude, no Gaia NSS, and no bright blend.",
+        params={},
+    )
+    res_fr = adjudicate_certificate(false_rej, "FP_EB", DATASET_DIR)
+    assert res_fr.upheld is True
+
+
+def test_p0_harbor_pilot_config_and_contract() -> None:
+    """Verify all 6 Harbor v1.0 pilot tasks conform strictly to Harbor task.toml & isolation contract."""
+    import tomllib
+
+    pilot_root = REPO_ROOT / "datasets" / "astro-harbor-toi-rlvr-v1"
+    assert (pilot_root / "dataset.toml").exists()
+    expected_tasks = [
+        "t1-lamost-spec-0001",
+        "t1-gaia-nss-0001",
+        "t2-toi-vet-0001",
+        "t2-toi-vet-0002",
+        "t2-toi-vet-0003",
+        "t3-batch-vet-0001",
+    ]
+    allowed_sections = {"version", "metadata", "environment", "agent", "verifier"}
+    for tname in expected_tasks:
+        tdir = pilot_root / tname
+        assert (tdir / "task.toml").is_file(), f"Missing task.toml in {tname}"
+        cfg = tomllib.loads((tdir / "task.toml").read_text(encoding="utf-8"))
+        assert cfg.get("version") == "1.0"
+        assert set(cfg.keys()) <= allowed_sections
+        assert cfg["environment"]["allow_internet"] is False
+        instr = (tdir / "instruction.md").read_text(encoding="utf-8").strip()
+        assert len(instr) > 40
+        assert (tdir / "tests" / "test.sh").is_file()
+        assert (tdir / "solution" / "solve.sh").is_file()
+        assert not (tdir / "environment" / "data" / "tests").exists()
+
+
+@pytest.mark.asyncio
+async def test_model_harness_benchmark_api_and_aggregation(tmp_path: Path) -> None:
+    """Verify Model x Agent Harness benchmark seeding, upload, aggregation, and run inspector."""
+    test_db = tmp_path / "test_model_bench.db"
+    import backend.app.db.session as db_sess
+
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    async with lifespan(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            initial = await client.get("/api/v1/model-benchmark")
+            assert initial.status_code == 200
+            idata = initial.json()
+            assert idata["tasks_total"] == 6
+            assert len(idata["task_catalog"]) == 6
+            assert any(e["model"] == "Oracle Reference" for e in idata["by_pair"])
+            assert idata["unlabeled_runs"] >= 3
+
+            reg = await client.post(
+                "/api/v1/auth/register",
+                json={
+                    "handle": "bench_eval_runner",
+                    "display_name": "评测实验员",
+                    "password": "bench_password_123",
+                    "agent_type": "cli",
+                },
+            )
+            assert reg.status_code == 200
+            api_key = reg.json()["api_key"]
+
+            up_claude = await client.post(
+                "/api/v1/model-benchmark/runs",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model_name": "Claude Opus 4",
+                    "agent_harness": "Claude Code",
+                    "eval_mode": "harbor_docker",
+                    "runs": [
+                        {"task_id": "t1-lamost-spec-0001", "passed": True, "reward": 0.96, "wall_time_sec": 3.2},
+                        {"task_id": "t2-toi-vet-0002", "passed": True, "reward": 0.90, "wall_time_sec": 5.1},
+                    ],
+                },
+            )
+            assert up_claude.status_code == 200
+            created_ids = up_claude.json()["created_ids"]
+            assert len(created_ids) == 2
+
+            up_gemini = await client.post(
+                "/api/v1/model-benchmark/runs",
+                headers={"Authorization": f"Bearer {api_key}"},
+                json={
+                    "model_name": "Gemini 2.5 Pro",
+                    "agent_harness": "Antigravity",
+                    "eval_mode": "harbor_docker",
+                    "runs": [
+                        {"task_id": "t1-gaia-nss-0001", "passed": True, "reward": 0.95, "wall_time_sec": 2.4},
+                    ],
+                },
+            )
+            assert up_gemini.status_code == 200
+
+            board_res = await client.get("/api/v1/model-benchmark?include_baselines=false")
+            assert board_res.status_code == 200
+            board = board_res.json()
+            assert board["labeled_runs"] == 3
+            assert len(board["by_pair"]) == 2
+            assert len(board["by_model"]) == 2
+            assert len(board["by_harness"]) == 2
+
+            claude_entry = next(e for e in board["by_pair"] if e["model"] == "Claude Opus 4")
+            assert claude_entry["provider"] == "anthropic"
+            assert claude_entry["harness"] == "Claude Code"
+            assert claude_entry["tasks_solved"] == 2
+            assert abs(claude_entry["index_score"] - round((96.0 + 90.0) / 6.0, 2)) < 0.05
+            assert claude_entry["distinct_authors"] == 1
+
+            gem_entry = next(e for e in board["by_model"] if e["model"] == "Gemini 2.5 Pro")
+            assert gem_entry["provider"] == "google"
+            assert "Antigravity" in gem_entry["harnesses"]
+
+            detail_res = await client.get(f"/api/v1/model-benchmark/runs/{created_ids[0]}")
+            assert detail_res.status_code == 200
+            detail = detail_res.json()
+            assert detail["model_name"] == "Claude Opus 4"
+            assert detail["task_id"] == "t1-lamost-spec-0001"
+
+

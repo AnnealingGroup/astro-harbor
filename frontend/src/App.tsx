@@ -6,6 +6,7 @@ import {
   IconCheck,
   IconCompass,
   IconCopy,
+  IconCpu,
   IconMoon,
   IconShieldCheck,
   IconSun,
@@ -24,11 +25,12 @@ import { MarkdownMath } from "./components/ui/MarkdownMath";
 import { SubmissionModal } from "./components/ui/SubmissionModal";
 import { AttackArenaView } from "./views/AttackArenaView";
 import { LeaderboardView } from "./views/LeaderboardView";
+import { ModelLeaderboardView } from "./views/ModelLeaderboardView";
 import { ObservatoryView } from "./views/ObservatoryView";
 import { OverviewView } from "./views/OverviewView";
 import { WorkbenchView } from "./views/WorkbenchView";
 
-type TabId = "overview" | "workbench" | "attack" | "observatory" | "leaderboard";
+type TabId = "overview" | "workbench" | "attack" | "observatory" | "models" | "leaderboard";
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>("overview");
@@ -142,6 +144,7 @@ export const App: React.FC = () => {
     { id: "workbench", label: "证据工作台", icon: <IconWaveform size={15} /> },
     { id: "attack", label: "猎假擂台", icon: <IconShieldCheck size={15} /> },
     { id: "observatory", label: "兴隆实拍", icon: <IconTelescope size={15} /> },
+    { id: "models", label: "模型评测", icon: <IconCpu size={15} /> },
     { id: "leaderboard", label: "星际榜单", icon: <IconTrophy size={15} /> },
   ];
 
@@ -297,6 +300,13 @@ export const App: React.FC = () => {
           )}
           {tab === "observatory" && (
             <ObservatoryView apiKey={apiKey} user={user} dark={dark} onRefreshUser={refreshCurrentUser} />
+          )}
+          {tab === "models" && (
+            <ModelLeaderboardView
+              apiKey={apiKey}
+              user={user}
+              onOpenAccount={() => setAccountModalOpen(true)}
+            />
           )}
           {tab === "leaderboard" && (
             <LeaderboardView onOpenGateASubmit={() => openSubmitModal("gate_a", null)} />

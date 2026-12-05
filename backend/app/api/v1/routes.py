@@ -21,6 +21,7 @@ from backend.app.config import settings
 from backend.app.db.models import (
     ApiKey,
     CreditLedger,
+    ModelEvalRun,
     ObservatorySlot,
     PeerChallenge,
     Submission,
@@ -38,10 +39,17 @@ from backend.app.schemas.api_dto import (
     ClaimBatchRequest,
     DemoSwitchRequest,
     LoginRequest,
+    ModelEvalBatchUploadRequest,
     ObservatoryCallbackRequest,
     RegisterRequest,
 )
 from backend.app.services.lttb import lttb_downsample
+from backend.app.services.model_benchmark import (
+    HARBOR_SUITE_ID,
+    TASK_TIER_MAP,
+    aggregate_model_benchmark,
+    infer_provider,
+)
 from backend.app.services.seed import hash_api_key, hash_password, verify_password
 from backend.app.services.storage import LocalArtifactStore
 from verifier_engine.grader import evaluate_submission
@@ -630,6 +638,33 @@ async def _run_verification_job(submission_id: int) -> None:
                         user.hidden_trust_alpha, user.hidden_trust_beta = HiddenTrustEngine.on_cross_repro_agreement(
                             user.hidden_trust_alpha, user.hidden_trust_beta, True
                         )
+
+        if track == SubmissionTrack.GATE_A and (sub.model_name or sub.agent_harness):
+            resolved_model = sub.model_name or "Unspecified Model"
+            resolved_harness = sub.agent_harness or "Unspecified Harness"
+            session.add(
+                ModelEvalRun(
+                    user_id=sub.user_id,
+                    suite_id=HARBOR_SUITE_ID,
+                    task_id="t3-batch-vet-0001",
+                    tier="T3",
+                    model_name=resolved_model,
+                    agent_harness=resolved_harness,
+                    model_provider=infer_provider(resolved_model, sub.model_provider),
+                    passed=bool(report.passed),
+                    reward=float(report.reward),
+                    score_100=round(float(report.reward) * 100.0, 2),
+                    l1_class_f1=report.metrics.get("l1_class_f1"),
+                    l1_trap_rejection_rate=report.metrics.get("l1_trap_rejection_rate"),
+                    l1_rv_amp_mae_kms=report.metrics.get("l1_rv_amp_mae_kms"),
+                    wall_time_sec=float(report.execution_time_sec),
+                    is_reference_baseline=False,
+                    eval_mode="gate_a_sandbox",
+                    verifier_flags_json=report.flags,
+                    reward_detail_json=report.model_dump(),
+                    script_snippet=script_path.read_text(encoding="utf-8", errors="replace")[:4000] if script_path.exists() else None,
+                )
+            )
         await session.commit()
 
 
@@ -639,6 +674,9 @@ async def create_submission(
     track: str = Form(...),
     batch_id: int = Form(1),
     submission_type: str = Form("PRIMARY"),
+    model_name: str | None = Form(None),
+    agent_harness: str | None = Form(None),
+    model_provider: str | None = Form(None),
     verdict_file: UploadFile = File(...),
     script_file: UploadFile = File(...),
     user: User = Depends(get_current_user),
@@ -673,12 +711,20 @@ async def create_submission(
     script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_reproduce.py"
     saved_script = _store.save_bytes(script_rel, script_bytes)
 
+    identity_block = verdict_obj.get("identity") if isinstance(verdict_obj, dict) else {}
+    resolved_model = (model_name or (identity_block.get("model_name") if isinstance(identity_block, dict) else None) or "").strip() or None
+    resolved_harness = (agent_harness or (identity_block.get("agent_harness") if isinstance(identity_block, dict) else None) or "").strip() or None
+    resolved_provider = infer_provider(resolved_model, model_provider) if resolved_model else (model_provider or None)
+
     sub = Submission(
         task_id=task.id,
         batch_id=batch_id,
         user_id=user.id,
         track=track,
         submission_type=submission_type,
+        model_name=resolved_model,
+        agent_harness=resolved_harness,
+        model_provider=resolved_provider,
         target_ids_json=target_ids,
         verdict_json=verdict_obj,
         script_uri=str(saved_script),
@@ -862,7 +908,12 @@ async def submit_challenge(
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid falsification certificate: {exc}") from exc
 
-    adj = adjudicate_certificate(cert, original_verdict=str(matched_item["verdict"]), dataset_dir=settings.dataset_dir)
+    adj = adjudicate_certificate(
+        cert,
+        original_verdict=str(matched_item["verdict"]),
+        dataset_dir=settings.dataset_dir,
+        original_measurements=matched_item.get("measurements"),
+    )
     author = await session.get(User, target_sub.user_id)
     target_obj = await session.get(ToiTarget, body.toi_id)
 
@@ -1123,3 +1174,107 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
             for c in ledger
         ],
     }
+
+
+@router.get("/model-benchmark")
+async def get_model_benchmark(
+    suite_id: str = HARBOR_SUITE_ID,
+    include_baselines: bool = True,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    runs = (await session.execute(select(ModelEvalRun).where(ModelEvalRun.suite_id == suite_id))).scalars().all()
+    users = (await session.execute(select(User))).scalars().all()
+    user_map = {u.id: u for u in users}
+    unlabeled_subs = (
+        await session.execute(
+            select(Submission.id).where(
+                Submission.track == "gate_a",
+                Submission.model_name.is_(None),
+                Submission.agent_harness.is_(None),
+            )
+        )
+    ).scalars().all()
+    return aggregate_model_benchmark(
+        runs=runs,
+        user_map=user_map,
+        suite_id=suite_id,
+        include_baselines=include_baselines,
+        unlabeled_submission_count=len(unlabeled_subs),
+    )
+
+
+@router.get("/model-benchmark/runs/{run_id}")
+async def get_model_eval_run_detail(
+    run_id: int,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    run = await session.get(ModelEvalRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Model evaluation run not found")
+    author_user = await session.get(User, run.user_id)
+    return {
+        "id": run.id,
+        "suite_id": run.suite_id,
+        "task_id": run.task_id,
+        "tier": run.tier,
+        "model_name": run.model_name,
+        "agent_harness": run.agent_harness,
+        "model_provider": infer_provider(run.model_name, run.model_provider),
+        "passed": run.passed,
+        "reward": round(float(run.reward), 4),
+        "score_100": round(float(run.score_100), 2),
+        "l1_class_f1": run.l1_class_f1,
+        "l1_trap_rejection_rate": run.l1_trap_rejection_rate,
+        "l1_rv_amp_mae_kms": run.l1_rv_amp_mae_kms,
+        "wall_time_sec": round(float(run.wall_time_sec), 2),
+        "token_usage": run.token_usage,
+        "is_reference_baseline": run.is_reference_baseline,
+        "eval_mode": run.eval_mode,
+        "verifier_flags": run.verifier_flags_json or [],
+        "reward_detail": run.reward_detail_json or {},
+        "script_snippet": run.script_snippet,
+        "author": author_user.display_name if author_user else f"User#{run.user_id}",
+        "created_at": run.created_at.isoformat(),
+    }
+
+
+@router.post("/model-benchmark/runs")
+async def upload_model_eval_runs(
+    body: ModelEvalBatchUploadRequest,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    provider = infer_provider(body.model_name, body.model_provider)
+    created: list[ModelEvalRun] = []
+    for item in body.runs:
+        score_100 = round(float(item.score_100 if item.score_100 is not None else item.reward * 100.0), 2)
+        tier = item.tier or TASK_TIER_MAP.get(item.task_id, "T2")
+        row = ModelEvalRun(
+            user_id=user.id,
+            suite_id=body.suite_id,
+            task_id=item.task_id,
+            tier=tier,
+            model_name=body.model_name.strip(),
+            agent_harness=body.agent_harness.strip(),
+            model_provider=provider,
+            passed=bool(item.passed),
+            reward=round(float(item.reward), 4),
+            score_100=score_100,
+            l1_class_f1=item.l1_class_f1,
+            l1_trap_rejection_rate=item.l1_trap_rejection_rate,
+            l1_rv_amp_mae_kms=item.l1_rv_amp_mae_kms,
+            wall_time_sec=round(float(item.wall_time_sec), 2),
+            token_usage=item.token_usage,
+            is_reference_baseline=False,
+            eval_mode=body.eval_mode,
+            verifier_flags_json=item.verifier_flags,
+            reward_detail_json=item.reward_detail or {"reward": round(float(item.reward), 4), "passed": 1 if item.passed else 0},
+            script_snippet=item.script_snippet,
+        )
+        session.add(row)
+        created.append(row)
+    await session.commit()
+    for r in created:
+        await session.refresh(r)
+    return {"created_ids": [r.id for r in created], "count": len(created)}
+

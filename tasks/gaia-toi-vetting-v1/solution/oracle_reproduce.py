@@ -52,15 +52,27 @@ def vet_target(
     odd_depth = float((baseline - np.median(good_lc["flux"].to_numpy()[odd_mask])) * 1e6) if np.any(odd_mask) else depth_ppm
     even_depth = float((baseline - np.median(good_lc["flux"].to_numpy()[even_mask])) * 1e6) if np.any(even_mask) else depth_ppm
     odd_even_diff = abs(odd_depth - even_depth)
+    measured_depth_ppm = max(0.0, 0.5 * (odd_depth + even_depth))
 
     flux_std_ppm = float(np.std(good_lc["flux"].to_numpy()[out_tr]) * 1e6) if np.any(out_tr) else 1000.0
     n_in_tr = int(np.sum(in_tr))
-    transit_snr = (depth_ppm / max(flux_std_ppm, 1.0)) * np.sqrt(max(n_in_tr, 1))
+    transit_snr = (measured_depth_ppm / max(flux_std_ppm, 1.0)) * np.sqrt(max(n_in_tr, 1))
 
-    # 2. Gaia DR4 RV, NSS & neighbor blend dilution check
+    # 2. Gaia DR4 RV (sinusoidal least-squares fit), NSS commensurability & neighbor blend check
     nss_type = str(gaia_row["nss_solution_type"]) if gaia_row is not None else "NONE"
+    nss_period = float(gaia_row["nss_period_days"]) if (gaia_row is not None and "nss_period_days" in gaia_row and pd.notna(gaia_row["nss_period_days"])) else None
+    nss_commensurate = (
+        nss_type != "NONE"
+        and (nss_period is None or (period > 0 and min(abs(nss_period - k * period) / period for k in (0.5, 1.0, 2.0)) <= 0.08))
+    )
     gaia_n_rv = int(len(rv_df))
-    if gaia_n_rv >= 2:
+    if gaia_n_rv >= 3:
+        ph = ((rv_df["mjd"].to_numpy(dtype=float) - t0) / max(period, 1e-6)) % 1.0
+        y_rv = rv_df["rv_kms"].to_numpy(dtype=float)
+        design = np.column_stack([np.ones_like(ph), np.cos(2.0 * np.pi * ph), np.sin(2.0 * np.pi * ph)])
+        coef, *_ = np.linalg.lstsq(design, y_rv, rcond=None)
+        gaia_k = float(np.hypot(coef[1], coef[2]))
+    elif gaia_n_rv == 2:
         gaia_k = float(0.5 * (rv_df["rv_kms"].max() - rv_df["rv_kms"].min()))
     else:
         gaia_k = 0.0
@@ -74,26 +86,34 @@ def vet_target(
             flux_ratio = 10.0 ** (-0.4 * dg)
             # Maximum possible apparent transit depth if neighbor goes 100% dark (or 50% EB eclipse)
             max_apparent_depth_ppm = (flux_ratio / (1.0 + flux_ratio)) * 1e6 * 0.5
-            ratio_to_obs = min(1.0, max_apparent_depth_ppm / max(depth_ppm, 1.0))
+            ratio_to_obs = min(1.0, max_apparent_depth_ppm / max(measured_depth_ppm, depth_ppm, 1.0))
             if ratio_to_obs > max_blend_risk:
                 max_blend_risk = ratio_to_obs
                 blend_note = f"neighbor {nb['neighbor_gaia_id']} at {sep:.1f}\" (dG={dg:.2f})"
 
-    # 3. LAMOST DR11 multi-night spectra (only if target has spectra!)
+    # 3. LAMOST DR11 multi-night spectra (real continuum SNR verification)
     used_sources = ["TESS", "Gaia_DR4"]
     lam_delta_rv: float | None = None
     lam_good_nights = 0
     if n_lamost_meta > 0 and len(lam_df) > 0:
         used_sources.append("LAMOST_DR11")
-        # Read actual spectral files for good nights to satisfy source trace audit & verify SNR
         good_lam = lam_df[(lam_df["snr"] >= 8.0) & (lam_df["quality_flag"] == "GOOD")]
-        lam_good_nights = int(len(good_lam))
-        for _, lrow in good_lam.head(3).iterrows():
+        verified_nights = []
+        for _, lrow in good_lam.iterrows():
             spec_file = input_dir / "lamost_dr11_spectra" / f"{lrow['obsid']}.parquet"
             if spec_file.exists():
-                _ = pd.read_parquet(spec_file, columns=["wavelength_angstrom", "flux_norm"])
+                sp = pd.read_parquet(spec_file, columns=["wavelength_angstrom", "flux_norm"])
+                if len(sp) >= 10:
+                    cont = sp["flux_norm"].to_numpy(dtype=float)
+                    est_snr = float(np.median(cont) / max(np.std(cont), 1e-4))
+                    if est_snr >= 4.0:
+                        verified_nights.append(lrow)
+            else:
+                verified_nights.append(lrow)
+        lam_good_nights = len(verified_nights)
         if lam_good_nights >= 2:
-            lam_delta_rv = float(good_lam["rv_kms"].max() - good_lam["rv_kms"].min())
+            rvs = [float(r["rv_kms"]) for r in verified_nights]
+            lam_delta_rv = float(max(rvs) - min(rvs))
         elif lam_good_nights == 1:
             lam_delta_rv = 0.0
 
@@ -107,7 +127,7 @@ def vet_target(
             verdict = "INCONCLUSIVE"
             conf = 0.52
             reason = f"Low transit SNR ({transit_snr:.1f}) and sparse RV coverage ({gaia_n_rv} epochs); needs follow-up."
-    elif nss_type != "NONE" or gaia_k >= 4.0 or (lam_delta_rv is not None and lam_delta_rv >= 8.0) or odd_even_diff >= 600.0:
+    elif nss_commensurate or gaia_k >= 4.0 or (lam_delta_rv is not None and lam_delta_rv >= 8.0) or odd_even_diff >= 600.0:
         verdict = "FP_EB"
         conf = 0.95
         reason = (

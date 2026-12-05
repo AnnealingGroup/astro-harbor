@@ -3,6 +3,20 @@ import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import { CodeCopyButton } from "./CodeCopyButton";
+
+function extractNodeText(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractNodeText).join("");
+  }
+  if (React.isValidElement(node) && node.props) {
+    return extractNodeText((node.props as { children?: React.ReactNode }).children);
+  }
+  return "";
+}
 
 export const MarkdownMath: React.FC<{ content: string; className?: string }> = ({ content, className = "" }) => {
   return (
@@ -61,14 +75,22 @@ export const MarkdownMath: React.FC<{ content: string; className?: string }> = (
               {children}
             </td>
           ),
-          pre: ({ children }) => (
-            <pre
-              className="font-mono-code mb-3 overflow-x-auto rounded-xl p-3 text-[11px] leading-relaxed"
-              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
-            >
-              {children}
-            </pre>
-          ),
+          pre: ({ children }) => {
+            const rawText = extractNodeText(children).replace(/\n$/, "");
+            return (
+              <div className="group relative mb-3">
+                <pre
+                  className="font-mono-code overflow-x-auto rounded-xl p-3 pr-11 text-[11px] leading-relaxed"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                >
+                  {children}
+                </pre>
+                <div className="absolute right-2 top-2 z-10">
+                  <CodeCopyButton text={rawText} />
+                </div>
+              </div>
+            );
+          },
           code: ({ className: codeClass, children }) => {
             const isBlock = Boolean(codeClass);
             if (isBlock) {

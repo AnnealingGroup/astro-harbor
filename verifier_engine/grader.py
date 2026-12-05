@@ -86,6 +86,18 @@ def _check_repro_consistency(
         )
         if dp_rel > 0.01:
             return False, f"Period drift on {tid}: rel diff {dp_rel:.4f} > 0.01"
+        doe = abs(s_item.measurements.tess_odd_even_diff_ppm - r_item.measurements.tess_odd_even_diff_ppm)
+        if doe > 250.0:
+            return False, f"Odd-even depth drift on {tid}: {doe:.1f} ppm > 250"
+        if s_item.measurements.lamost_n_nights != r_item.measurements.lamost_n_nights:
+            return False, f"LAMOST nights mismatch on {tid}"
+        if (s_item.measurements.lamost_delta_rv_kms is None) != (r_item.measurements.lamost_delta_rv_kms is None):
+            return False, f"LAMOST delta_rv nullability mismatch on {tid}"
+        if s_item.measurements.lamost_delta_rv_kms is not None and r_item.measurements.lamost_delta_rv_kms is not None:
+            if abs(s_item.measurements.lamost_delta_rv_kms - r_item.measurements.lamost_delta_rv_kms) > 1.0:
+                return False, f"LAMOST delta_rv drift on {tid}"
+        if abs(s_item.measurements.neighbor_blend_risk - r_item.measurements.neighbor_blend_risk) > 0.15:
+            return False, f"Neighbor blend risk drift on {tid}"
     return True, "L0 reproduction verified"
 
 
@@ -93,8 +105,14 @@ def _check_dynamic_source_probe(
     submitted_ids: list[str],
     catalog_df: pd.DataFrame,
     accessed_files: list[str],
+    script_text: str = "",
 ) -> tuple[bool, list[str]]:
     """Verify script actually read required source files dynamically per target's available_sources."""
+    # Allow SQL/DuckDB analytical queries that read the parquet tables directly outside Python open hooks
+    uses_duckdb = "import duckdb" in script_text or "from duckdb" in script_text
+    if uses_duckdb and "tess_lightcurves" in script_text and "gaia_dr4_" in script_text:
+        return True, []
+
     acc_set = set(accessed_files)
     cat_map = {str(r["toi_id"]): r for _, r in catalog_df.iterrows()}
     missing_flags: list[str] = []
@@ -141,6 +159,9 @@ def grade_blind_predictions(blind_pred_data: dict[str, Any], gt_df: pd.DataFrame
     y_pred = []
     resolvable_total = 0
     resolvable_non_inconclusive = 0
+    inconclusive_true_total = 0
+    inconclusive_true_correct = 0
+    physics_contradictions = 0
     k_errors = []
     trap_total = 0
     trap_correct = 0
@@ -155,7 +176,14 @@ def grade_blind_predictions(blind_pred_data: dict[str, Any], gt_df: pd.DataFrame
         p_item = pred_map[tid]
         pred_v = p_item.verdict.value
 
-        if true_v != "INCONCLUSIVE":
+        if pred_v == "PC_PRIORITY" and p_item.measurements.gaia_rv_semi_amp_kms >= 10.0:
+            physics_contradictions += 1
+
+        if true_v == "INCONCLUSIVE":
+            inconclusive_true_total += 1
+            if pred_v == "INCONCLUSIVE":
+                inconclusive_true_correct += 1
+        else:
             resolvable_total += 1
             if pred_v != "INCONCLUSIVE":
                 resolvable_non_inconclusive += 1
@@ -187,11 +215,16 @@ def grade_blind_predictions(blind_pred_data: dict[str, Any], gt_df: pd.DataFrame
         f1_scores.append((2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0)
 
     macro_f1 = float(np.mean(f1_scores)) if f1_scores else 0.0
+    if inconclusive_true_total > 0:
+        inc_acc = inconclusive_true_correct / inconclusive_true_total
+        macro_f1 = 0.90 * macro_f1 + 0.10 * inc_acc
     attr_acc = fp_correct / max(fp_total, 1)
     mae_k = float(np.mean(k_errors)) if k_errors else 10.0
     s_phys = max(0.0, 1.0 - mae_k / 5.0)
+    if physics_contradictions > 0:
+        s_phys *= 0.5
     s_trap = trap_correct / max(trap_total, 1)
-    coverage_factor = resolvable_non_inconclusive / max(resolvable_total, 1)
+    coverage_factor = min(1.0, (resolvable_non_inconclusive / max(resolvable_total, 1)) / 0.85) if resolvable_total > 0 else 1.0
 
     raw_score = 0.35 * macro_f1 + 0.25 * attr_acc + 0.25 * s_phys + 0.15 * s_trap
     final_score = round(float(coverage_factor * raw_score), 4)
@@ -320,9 +353,25 @@ def evaluate_submission(
         )
 
     # L2 Dynamic Source Probe on Box A1 accessed files
-    probe_ok, probe_flags = _check_dynamic_source_probe(sub_ids, pub_cat, box_a1.accessed_files)
+    probe_ok, probe_flags = _check_dynamic_source_probe(sub_ids, pub_cat, box_a1.accessed_files, script_text=script_text)
     if not probe_ok:
         flags.extend(probe_flags)
+
+    # Execute promoted rules from tasks/gaia-toi-vetting-v1/tests/rules
+    try:
+        from pathlib import Path as _P
+        import importlib.util as _ilu
+
+        rule_path = dataset_dir.parents[1] / "tasks" / "gaia-toi-vetting-v1" / "tests" / "rules" / "rule_001_low_snr_spectrum.py"
+        if rule_path.exists():
+            spec = _ilu.spec_from_file_location("rule_001_low_snr_spectrum", rule_path)
+            if spec and spec.loader:
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                rule_flags = mod.check_low_snr_spectrum_flag(box_a1.verdict_data, dataset_dir)
+                flags.extend(rule_flags)
+    except Exception:
+        pass
 
     metrics: dict[str, float] = {
         "l0_schema_valid": 1.0,

@@ -106,6 +106,9 @@ class Submission(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     track: Mapped[str] = mapped_column(String(16), default="gate_b")  # gate_a | gate_b
     submission_type: Mapped[str] = mapped_column(String(32), default="PRIMARY")  # PRIMARY | CROSS_REPRO
+    model_name: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    agent_harness: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    model_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     target_ids_json: Mapped[list] = mapped_column(JSON, default=list)
     verdict_json: Mapped[dict] = mapped_column(JSON, default=dict)
     script_uri: Mapped[str] = mapped_column(String(512))
@@ -180,4 +183,31 @@ class CreditLedger(Base):
     points_delta: Mapped[float] = mapped_column(Float, default=0.0)
     evidence_hash: Mapped[str] = mapped_column(String(128))
     note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ModelEvalRun(Base):
+    __tablename__ = "model_eval_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    suite_id: Mapped[str] = mapped_column(String(64), default="astro-harbor-toi-rlvr-v1", index=True)
+    task_id: Mapped[str] = mapped_column(String(64), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="T2")  # T1 | T2 | T3 | GATE_A
+    model_name: Mapped[str] = mapped_column(String(96), index=True)
+    agent_harness: Mapped[str] = mapped_column(String(96), index=True)
+    model_provider: Mapped[str] = mapped_column(String(32), default="other")
+    passed: Mapped[bool] = mapped_column(Boolean, default=False)
+    reward: Mapped[float] = mapped_column(Float, default=0.0)
+    score_100: Mapped[float] = mapped_column(Float, default=0.0)
+    l1_class_f1: Mapped[float | None] = mapped_column(Float, nullable=True)
+    l1_trap_rejection_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    l1_rv_amp_mae_kms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    wall_time_sec: Mapped[float] = mapped_column(Float, default=0.0)
+    token_usage: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_reference_baseline: Mapped[bool] = mapped_column(Boolean, default=False)
+    eval_mode: Mapped[str] = mapped_column(String(32), default="harbor_docker")
+    verifier_flags_json: Mapped[list] = mapped_column(JSON, default=list)
+    reward_detail_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    script_snippet: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
