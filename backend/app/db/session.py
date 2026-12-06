@@ -33,6 +33,8 @@ async def init_db() -> None:
         for stmt in (
             "ALTER TABLE users ADD COLUMN password_hash VARCHAR(256)",
             "ALTER TABLE users ADD COLUMN email VARCHAR(160)",
+            "ALTER TABLE users ADD COLUMN connect_sub VARCHAR(64)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_connect_sub ON users (connect_sub)",
             "ALTER TABLE users ADD COLUMN password_changed_at DATETIME",
             "ALTER TABLE api_keys ADD COLUMN is_active BOOLEAN DEFAULT 1",
             "ALTER TABLE api_keys ADD COLUMN label VARCHAR(64)",

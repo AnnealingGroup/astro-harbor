@@ -1,3 +1,16 @@
+export interface ConnectAuthzInfo {
+  linked: boolean;
+  sub?: string | null;
+  issuer?: string | null;
+  app_roles: string[];
+  app_permissions: string[];
+  app_denied_permissions: string[];
+  access_mode: string;
+  can_submit: boolean;
+  can_challenge: boolean;
+  can_approve_observatory: boolean;
+}
+
 export interface PublicUser {
   id: number;
   handle: string;
@@ -7,6 +20,9 @@ export interface PublicUser {
   gate_a_certified: boolean;
   public_score: number;
   skeptic_score: number;
+  connect_linked?: boolean;
+  connect_sub?: string | null;
+  connect?: ConnectAuthzInfo;
 }
 
 export interface FunnelOverview {

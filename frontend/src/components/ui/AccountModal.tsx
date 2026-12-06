@@ -345,6 +345,23 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       <IconShieldCheck size={12} />
                       {user.gate_a_certified ? "Gate A 已认证" : "待通过 Gate A 盲测"}
                     </span>
+                    {user.connect?.linked && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                      >
+                        <IconShieldCheck size={12} />
+                        Connect{user.connect.app_roles.length > 0 ? ` · ${user.connect.app_roles.join("/")}` : " 已绑定"}
+                      </span>
+                    )}
+                    {user.connect?.linked && !user.connect.can_submit && (
+                      <span
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+                        style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+                      >
+                        只读权限（无提交权）
+                      </span>
+                    )}
                     <span>总积分 <strong className="font-mono-code">{user.public_score}</strong></span>
                     <span>猎假分 <strong className="font-mono-code">{user.skeptic_score}</strong></span>
                   </div>
@@ -696,14 +713,14 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             {authMode === "token" && (
               <form onSubmit={handleTokenLogin} className="surface-panel space-y-3 p-4">
                 <label htmlFor="auth-token-input" className="block space-y-1">
-                  <span style={{ color: "var(--ink-secondary)" }}>粘贴 CLI 生成的 Bearer API Key</span>
+                  <span style={{ color: "var(--ink-secondary)" }}>粘贴 Annealing Connect PAT / Agent Key 或 Astro API Key</span>
                   <input
                     id="auth-token-input"
                     name="api_token"
                     required
                     value={tokenInput}
                     onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder="astro_..."
+                    placeholder="at_pat_... / at_agent_... / astro_..."
                     className="font-mono-code w-full rounded-xl px-3 py-2 text-xs outline-none"
                     style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
                   />

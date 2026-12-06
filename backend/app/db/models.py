@@ -32,6 +32,7 @@ class User(Base):
     handle: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(128))
     email: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    connect_sub: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     role: Mapped[str] = mapped_column(String(32), default="contestant")  # contestant | skeptic | expert | admin

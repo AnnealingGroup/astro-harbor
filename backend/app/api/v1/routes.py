@@ -26,9 +26,21 @@ from backend.app.api.v1.deps import (
     create_stream_token,
     get_current_user,
     get_stream_user,
+    require_connect_permission,
     set_session_cookie,
     to_public_user,
     upsert_connect_user,
+    verify_connect_bearer_token,
+)
+from backend.app.services.connect_auth import (
+    PKCE_COOKIE_NAME,
+    check_connect_authz,
+    exchange_oidc_code,
+    generate_pkce_pair,
+    introspect_connect_token,
+    is_connect_configured,
+    sign_pkce_cookie,
+    verify_pkce_cookie,
 )
 from backend.app.config import settings
 from backend.app.db.models import (
@@ -113,7 +125,7 @@ async def get_skill_md(request: Request) -> str:
     return f"""# AstroHarbor Agent Skill — 《Gaia.AI 寻找新行星》接入协议
 
 > **Base URL**: `{base_url}`  
-> **认证方式**: 在请求头携带 `Authorization: Bearer <YOUR_API_KEY>`
+> **认证方式**: 在请求头携带 `Authorization: Bearer <TOKEN>` — 推荐使用 [Annealing Connect](https://connect.annealing.cn) 签发的 PAT (`at_pat_...`) / Agent Key (`at_agent_...`) / OIDC Access Token（需具备 `competition:submit` 权限与 Scope），也兼容 AstroHarbor 个人 API Key (`astro_...`)
 
 ## 0. 安装 astro CLI（可选）
 ```bash
@@ -402,7 +414,7 @@ def _verify_oidc_state(state: str, max_age_sec: int = 600) -> str | None:
 
 @router.get("/auth/config")
 async def auth_config() -> dict[str, Any]:
-    oidc_enabled = bool(settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret)
+    oidc_enabled = is_connect_configured()
     return {
         "demo_role_switch_enabled": settings.enable_demo_role_switch,
         "direct_register_enabled": settings.allow_direct_register,
@@ -411,14 +423,17 @@ async def auth_config() -> dict[str, Any]:
         "oidc_client_id": settings.oidc_client_id,
         "oidc_issuer": settings.oidc_issuer,
         "oidc_login_url": "/api/v1/auth/oidc/login",
+        "connect_pdp_enabled": oidc_enabled,
+        "pkce_enabled": True,
     }
 
 
 @router.get("/auth/oidc/login")
 async def oidc_login(request: Request, next: str = "/") -> RedirectResponse:
-    if not (settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret):
+    if not is_connect_configured():
         raise HTTPException(status_code=503, detail="Annealing Connect OIDC is not configured")
     state = _sign_oidc_state(next)
+    code_verifier, code_challenge = generate_pkce_pair()
     params = urlencode(
         {
             "response_type": "code",
@@ -426,10 +441,22 @@ async def oidc_login(request: Request, next: str = "/") -> RedirectResponse:
             "redirect_uri": settings.oidc_redirect_uri,
             "scope": settings.oidc_scopes,
             "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
         }
     )
     issuer = settings.oidc_issuer.rstrip("/")
-    return RedirectResponse(url=f"{issuer}/oauth2/authorize?{params}", status_code=302)
+    redir = RedirectResponse(url=f"{issuer}/oauth2/authorize?{params}", status_code=302)
+    redir.set_cookie(
+        key=PKCE_COOKIE_NAME,
+        value=sign_pkce_cookie(state, code_verifier),
+        httponly=True,
+        samesite="lax",
+        secure=settings.cookie_secure,
+        max_age=600,
+        path="/api/v1/auth/oidc",
+    )
+    return redir
 
 
 @router.get("/auth/oidc/callback")
@@ -440,56 +467,62 @@ async def oidc_callback(
     error: str | None = None,
     session: AsyncSession = Depends(get_session),
 ) -> RedirectResponse:
+    def _fail(code_str: str) -> RedirectResponse:
+        r = RedirectResponse(url=f"/?oidc_error={code_str}", status_code=302)
+        r.delete_cookie(key=PKCE_COOKIE_NAME, path="/api/v1/auth/oidc", samesite="lax")
+        return r
+
     if error:
-        return RedirectResponse(url=f"/?oidc_error={error}", status_code=302)
+        return _fail(error)
     if not code or not state:
-        return RedirectResponse(url="/?oidc_error=missing_code_or_state", status_code=302)
+        return _fail("missing_code_or_state")
     next_path = _verify_oidc_state(state)
     if next_path is None:
-        return RedirectResponse(url="/?oidc_error=invalid_state", status_code=302)
+        return _fail("invalid_state")
 
-    issuer = settings.oidc_issuer.rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            tok_resp = await client.post(
-                f"{issuer}/oauth2/token",
-                auth=(settings.oidc_client_id, settings.oidc_client_secret),
-                data={
-                    "grant_type": "authorization_code",
-                    "code": code,
-                    "redirect_uri": settings.oidc_redirect_uri,
-                },
-            )
-            if tok_resp.status_code != 200:
-                return RedirectResponse(url="/?oidc_error=token_exchange_failed", status_code=302)
-            tok_data = tok_resp.json()
-            access_token = tok_data.get("access_token")
-            if not access_token:
-                return RedirectResponse(url="/?oidc_error=no_access_token", status_code=302)
+    code_verifier = verify_pkce_cookie(request.cookies.get(PKCE_COOKIE_NAME), state)
+    if not code_verifier:
+        return _fail("invalid_pkce")
 
-            ui_resp = await client.get(
-                f"{issuer}/oauth2/userinfo",
-                headers={"Authorization": f"Bearer {access_token}"},
-            )
-            if ui_resp.status_code != 200:
-                return RedirectResponse(url="/?oidc_error=userinfo_failed", status_code=302)
-            ui = ui_resp.json()
-    except Exception:
-        return RedirectResponse(url="/?oidc_error=oidc_network_error", status_code=302)
+    tok_status, tok_data = await exchange_oidc_code(code, code_verifier=code_verifier)
+    if tok_status != 200:
+        return _fail("token_exchange_failed")
+    access_token = str(tok_data.get("access_token") or "").strip()
+    if not access_token:
+        return _fail("no_access_token")
 
-    sub = str(ui.get("sub") or "")
+    # Enforce real-time Connect PDP access check (platform:access + access_mode + explicit denies)
+    pdp_status, pdp = await check_connect_authz(
+        token=access_token,
+        permissions=["platform:access"],
+        use_cache=False,
+    )
+    if pdp_status >= 500:
+        return _fail("connect_pdp_unavailable")
+    if pdp_status != 200 or not pdp.get("allowed"):
+        reason = str(pdp.get("reason") or "app_access_denied")
+        return _fail(reason)
+
+    intro, _ = await introspect_connect_token(access_token, use_cache=False)
+    pdp_user = pdp.get("user") if isinstance(pdp.get("user"), dict) else {}
+    sub = str((intro or {}).get("sub") or pdp_user.get("id") or "")
     if not sub:
-        return RedirectResponse(url="/?oidc_error=missing_sub", status_code=302)
+        return _fail("missing_sub")
 
+    app_roles = list(pdp.get("appRoles") or (intro or {}).get("app_roles") or [])
+    global_roles = list(pdp.get("globalRoles") or (intro or {}).get("roles") or [])
     user = await upsert_connect_user(
         session,
         sub=sub,
-        username=ui.get("preferred_username") or ui.get("github_login") or ui.get("username"),
-        display_name=ui.get("name") or ui.get("preferred_username") or ui.get("github_login"),
-        email=ui.get("email"),
+        username=(intro or {}).get("username") or pdp_user.get("username") or (intro or {}).get("github_login"),
+        display_name=(intro or {}).get("name") or pdp_user.get("displayName") or pdp_user.get("username"),
+        email=(intro or {}).get("email") or pdp_user.get("email"),
+        app_roles=app_roles,
+        global_roles=global_roles,
     )
     sep = "&" if "?" in next_path else "?"
     redir = RedirectResponse(url=f"{next_path}{sep}oidc=ok", status_code=302)
+    redir.delete_cookie(key=PKCE_COOKIE_NAME, path="/api/v1/auth/oidc", samesite="lax")
     await _create_web_session(session, user.id, redir)
     await session.commit()
     return redir
@@ -577,14 +610,26 @@ async def create_session_from_key(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     enforce_rate_limit(f"sess_key:{client_ip(request)}", limit=20, window_sec=60)
+    raw_token = body.api_key.strip()
     key_row = await session.scalar(
-        select(ApiKey).where(ApiKey.key_hash == hash_api_key(body.api_key.strip()), ApiKey.is_active == True)  # noqa: E712
+        select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_token), ApiKey.is_active == True)  # noqa: E712
     )
-    if key_row is None:
-        raise HTTPException(status_code=401, detail="Invalid or revoked API key")
-    user = await session.get(User, key_row.user_id)
+    user: User | None = None
+    if key_row is not None:
+        user = await session.get(User, key_row.user_id)
+        if user is not None and user.connect_sub and is_connect_configured():
+            pdp_status, pdp = await check_connect_authz(
+                user_id=user.connect_sub,
+                permissions=["platform:access"],
+                use_cache=False,
+            )
+            if pdp_status != 200 or not pdp.get("allowed"):
+                raise HTTPException(status_code=403, detail=f"Annealing Connect denied access ({pdp.get('reason', 'access_denied')})")
+    else:
+        user = await verify_connect_bearer_token(raw_token, session, request=request)
+
     if user is None:
-        raise HTTPException(status_code=401, detail="User not found")
+        raise HTTPException(status_code=401, detail="Invalid or revoked API key / Annealing Connect token")
     await _create_web_session(session, user.id, response)
     await session.commit()
     return {"user": to_public_user(user).model_dump()}
@@ -777,8 +822,46 @@ async def demo_switch(
 
 
 @router.get("/auth/me")
-async def auth_me(user: User = Depends(get_current_user)) -> dict[str, Any]:
-    return to_public_user(user).model_dump()
+async def auth_me(request: Request, user: User = Depends(get_current_user)) -> dict[str, Any]:
+    out = to_public_user(user).model_dump()
+    cauth = getattr(request.state, "connect_auth", None)
+    if cauth is not None:
+        perms = list(cauth.get("app_permissions") or [])
+        denied = list(cauth.get("app_denied_permissions") or [])
+        def _has_perm(req: str) -> bool:
+            for d in denied:
+                if d == "*" or d == req or (d.endswith(":*") and req.startswith(d[:-1])):
+                    return False
+            for g in perms:
+                if g == "*" or g == req or (g.endswith(":*") and req.startswith(g[:-1])):
+                    return True
+            return False
+        out["connect"] = {
+            "linked": True,
+            "sub": cauth.get("sub") or user.connect_sub,
+            "issuer": settings.oidc_issuer,
+            "app_roles": list(cauth.get("app_roles") or []),
+            "app_permissions": perms,
+            "app_denied_permissions": denied,
+            "access_mode": cauth.get("access_mode", "open"),
+            "can_submit": _has_perm("competition:submit"),
+            "can_challenge": _has_perm("competition:challenge"),
+            "can_approve_observatory": _has_perm("observatory:approve"),
+        }
+    else:
+        out["connect"] = {
+            "linked": bool(user.connect_sub),
+            "sub": user.connect_sub,
+            "issuer": settings.oidc_issuer if is_connect_configured() else None,
+            "app_roles": [],
+            "app_permissions": [],
+            "app_denied_permissions": [],
+            "access_mode": "open",
+            "can_submit": True,
+            "can_challenge": True,
+            "can_approve_observatory": user.role in {"expert", "admin"},
+        }
+    return out
 
 
 @router.post("/auth/prompt-token")
@@ -910,7 +993,7 @@ async def list_batches(slug: str, session: AsyncSession = Depends(get_session)) 
 async def claim_batch(
     batch_id: int,
     body: ClaimBatchRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("competition:submit", required_scope="competition:submit")),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     batch = await session.get(WeeklyBatch, batch_id)
@@ -1548,7 +1631,7 @@ async def _handle_plan_c_json_submission(
 @router.post("/submissions")
 async def create_submission(
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("competition:submit", required_scope="competition:submit")),
     session: AsyncSession = Depends(get_session),
 ) -> Any:
     ctype = (request.headers.get("content-type") or "").lower()
@@ -1799,7 +1882,7 @@ async def list_open_challenges(session: AsyncSession = Depends(get_session)) -> 
 @router.post("/challenges")
 async def submit_challenge(
     body: ChallengeCreateRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("competition:challenge", required_scope="competition:submit")),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     if not user.gate_a_certified:
@@ -1898,11 +1981,9 @@ async def submit_challenge(
 @router.post("/challenges/{challenge_id}/promote-rule")
 async def promote_challenge_rule(
     challenge_id: int,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("observatory:approve", local_roles={"expert", "admin"})),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    if user.role not in {"expert", "admin"}:
-        raise HTTPException(status_code=403, detail="Expert role required to promote verifier rule")
     ch = await session.get(PeerChallenge, challenge_id)
     if ch is None:
         raise HTTPException(status_code=404, detail="Challenge not found")
@@ -1946,11 +2027,9 @@ async def xinglong_windows(session: AsyncSession = Depends(get_session)) -> dict
 @router.post("/observatory/approve/{toi_id}")
 async def approve_observatory_slot(
     toi_id: str,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("observatory:approve", local_roles={"expert", "admin"})),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    if user.role not in {"expert", "admin"}:
-        raise HTTPException(status_code=403, detail="Expert role required for observatory approval")
     slot = await session.scalar(select(ObservatorySlot).where(ObservatorySlot.toi_id == toi_id))
     if slot is None:
         raise HTTPException(status_code=404, detail="No Xinglong slot found for TOI")
@@ -1973,11 +2052,9 @@ async def approve_observatory_slot(
 @router.post("/observatory/callback")
 async def observatory_callback(
     body: ObservatoryCallbackRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("observatory:approve", local_roles={"expert", "admin"})),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    if user.role not in {"expert", "admin"}:
-        raise HTTPException(status_code=403, detail="Expert role required for observatory callback")
     slot = await session.scalar(select(ObservatorySlot).where(ObservatorySlot.slot_id == body.slot_id))
     if slot is None:
         raise HTTPException(status_code=404, detail="Slot not found")
@@ -2250,7 +2327,7 @@ async def get_model_eval_run_detail(
 async def upload_model_eval_runs(
     body: ModelEvalBatchUploadRequest,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_connect_permission("benchmark:upload", required_scope="competition:submit")),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     telemetry = resolve_telemetry(

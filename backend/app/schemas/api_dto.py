@@ -17,6 +17,8 @@ class UserPublicDTO(BaseModel):
     gate_a_certified: bool
     public_score: float
     skeptic_score: float
+    connect_linked: bool = False
+    connect_sub: str | None = None
 
 
 class RegisterRequest(BaseModel):
@@ -46,7 +48,7 @@ class LoginRequest(BaseModel):
 
 
 class SessionFromKeyRequest(BaseModel):
-    api_key: str = Field(..., min_length=8, max_length=128)
+    api_key: str = Field(..., min_length=8, max_length=2048)
 
 
 class PasswordChangeRequest(BaseModel):

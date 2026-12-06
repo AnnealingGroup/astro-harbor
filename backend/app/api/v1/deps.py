@@ -1,4 +1,5 @@
-"""Authentication (Bearer API Key + HttpOnly Web Session Cookie), stream tokens, and DTO mapper."""
+"""Authentication (Annealing Connect v1.3.0 OIDC/Introspect/PDP + API Key + HttpOnly Web Session Cookie),
+fine-grained permission dependencies, stream tokens, and DTO mapper."""
 
 from __future__ import annotations
 
@@ -7,10 +8,10 @@ import hmac
 import re
 import secrets
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
 from fastapi import Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,13 @@ from backend.app.config import settings
 from backend.app.db.models import ApiKey, User, WebSession
 from backend.app.db.session import get_session
 from backend.app.schemas.api_dto import UserPublicDTO
+from backend.app.services.connect_auth import (
+    check_connect_authz,
+    introspect_connect_token,
+    is_connect_configured,
+    is_connect_token,
+    map_connect_to_local_role,
+)
 from backend.app.services.rate_limit import enforce_rate_limit
 from backend.app.services.seed import hash_api_key
 
@@ -33,6 +41,8 @@ def to_public_user(u: User) -> UserPublicDTO:
         gate_a_certified=u.gate_a_certified,
         public_score=round(float(u.public_score), 2),
         skeptic_score=round(float(u.skeptic_score), 2),
+        connect_linked=bool(u.connect_sub),
+        connect_sub=u.connect_sub,
     )
 
 
@@ -104,22 +114,40 @@ async def upsert_connect_user(
     username: str | None = None,
     display_name: str | None = None,
     email: str | None = None,
+    app_roles: list[str] | None = None,
+    global_roles: list[str] | None = None,
 ) -> User:
-    """Find or create a local User mapped from an Annealing Connect OIDC/PAT identity."""
-    raw_handle = (username or "").strip() or f"connect_{sub[-10:]}"
+    """Find or create a local User mapped canonically by Annealing Connect `sub`."""
+    clean_sub = sub.strip()
+    raw_handle = (username or "").strip() or f"connect_{clean_sub[-10:]}"
     safe_handle = re.sub(r"[^A-Za-z0-9._-]", "_", raw_handle)[:48]
     if len(safe_handle) < 3:
-        safe_handle = f"u_{safe_handle}_{sub[-6:]}"
+        safe_handle = f"u_{safe_handle}_{clean_sub[-6:]}"
 
-    user = await session.scalar(select(User).where(User.handle == safe_handle))
-    if user is None and email:
-        user = await session.scalar(select(User).where(User.email == email))
+    # 1. Canonical lookup by connect_sub
+    user = await session.scalar(select(User).where(User.connect_sub == clean_sub))
+    # 2. Safe legacy match by handle or email only if that row is not already bound to another connect_sub
     if user is None:
+        cand = await session.scalar(select(User).where(User.handle == safe_handle))
+        if cand is not None and not cand.connect_sub:
+            user = cand
+    if user is None and email:
+        cand = await session.scalar(select(User).where(User.email == email))
+        if cand is not None and not cand.connect_sub:
+            user = cand
+
+    target_role = map_connect_to_local_role(app_roles, global_roles, existing_role=user.role if user else None)
+
+    if user is None:
+        # Ensure handle uniqueness if another local account already owns safe_handle
+        conflict = await session.scalar(select(User).where(User.handle == safe_handle))
+        final_handle = safe_handle if conflict is None else f"{safe_handle[:38]}_{clean_sub[-8:]}"
         user = User(
-            handle=safe_handle,
-            display_name=(display_name or safe_handle)[:128],
+            handle=final_handle,
+            display_name=(display_name or final_handle)[:128],
             email=email,
-            role="contestant",
+            connect_sub=clean_sub,
+            role=target_role,
             gate_a_certified=False,
         )
         session.add(user)
@@ -139,11 +167,17 @@ async def upsert_connect_user(
         await session.refresh(user)
     else:
         changed = False
+        if not user.connect_sub:
+            user.connect_sub = clean_sub
+            changed = True
         if display_name and user.display_name != display_name[:128]:
             user.display_name = display_name[:128]
             changed = True
-        if email and not user.email:
+        if email and user.email != email:
             user.email = email
+            changed = True
+        if (app_roles is not None or global_roles is not None) and user.role != target_role:
+            user.role = target_role
             changed = True
         if changed:
             await session.commit()
@@ -154,65 +188,106 @@ async def upsert_connect_user(
 async def verify_connect_bearer_token(
     raw_token: str,
     session: AsyncSession,
-    require_submit_scope: bool = False,
+    *,
+    request: Request | None = None,
 ) -> User | None:
-    """Validate an Annealing Connect Bearer Token (OAuth Access Token / PAT) via introspect or userinfo."""
-    issuer = (settings.oidc_issuer or "").rstrip("/")
-    if not issuer:
-        return None
-    data: dict[str, Any] | None = None
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            if settings.oidc_client_id and settings.oidc_client_secret:
-                resp = await client.post(
-                    f"{issuer}/oauth2/introspect",
-                    auth=(settings.oidc_client_id, settings.oidc_client_secret),
-                    data={"token": raw_token},
-                )
-                if resp.status_code == 200:
-                    cand = resp.json()
-                    if cand.get("active") is True:
-                        if cand.get("app_has_access") is False:
-                            return None
-                        data = cand
-            if data is None:
-                resp = await client.get(
-                    f"{issuer}/oauth2/userinfo",
-                    headers={"Authorization": f"Bearer {raw_token}"},
-                )
-                if resp.status_code == 200:
-                    cand = resp.json()
-                    if cand.get("sub"):
-                        data = cand
-    except Exception:
+    """Validate an Annealing Connect Bearer Token (OAuth JWT / PAT / Agent Key) via strict confidential
+    `/oauth2/introspect` + real-time PDP `/api/v1/authz/check` (no `/userinfo` fallback)."""
+    if not is_connect_configured() or not is_connect_token(raw_token):
         return None
 
-    if not data or not data.get("sub"):
+    intro, reason = await introspect_connect_token(raw_token, use_cache=True)
+    if intro is None:
+        if reason == "platform_authz_disabled":
+            raise HTTPException(status_code=403, detail="AstroHarbor platform authorization is disabled in Annealing Connect")
+        if reason in {"upstream_unreachable", "upstream_error", "invalid_platform_credentials"}:
+            raise HTTPException(status_code=503, detail=f"Annealing Connect authentication service error ({reason})")
         return None
 
-    if require_submit_scope:
-        scopes = set(str(data.get("scope") or "").split())
-        perms = set(data.get("permissions") or []) | set(data.get("app_permissions") or [])
-        roles = set(data.get("roles") or [])
-        allowed = (
-            "competition:submit" in scopes
-            or "competitions:submit" in perms
-            or "competition:submit" in perms
-            or "*" in perms
-            or "admin" in roles
-            or "super_admin" in roles
-            or "participant" in roles
-        )
-        if not allowed:
-            raise HTTPException(status_code=403, detail="Connect token lacks competition:submit scope")
-
-    return await upsert_connect_user(
-        session,
-        sub=str(data["sub"]),
-        username=data.get("username") or data.get("preferred_username") or data.get("github_login"),
-        display_name=data.get("name") or data.get("preferred_username") or data.get("username"),
-        email=data.get("email"),
+    # Verify platform access via Connect central PDP (enforces access_mode=restricted & platform:access denies)
+    pdp_status, pdp = await check_connect_authz(
+        token=raw_token,
+        permissions=["platform:access"],
+        use_cache=True,
     )
+    if pdp_status >= 500:
+        raise HTTPException(status_code=503, detail="Annealing Connect PDP temporarily unavailable")
+    if pdp_status != 200 or not pdp.get("allowed"):
+        pdp_reason = str(pdp.get("reason") or "access_denied")
+        if pdp_reason in {"invalid_or_expired_token", "user_disabled"}:
+            raise HTTPException(status_code=401, detail=f"Connect token rejected ({pdp_reason})")
+        raise HTTPException(
+            status_code=403,
+            detail=f"Annealing Connect denied access to AstroHarbor ({pdp_reason})",
+        )
+
+    app_roles = list(pdp.get("appRoles") or intro.get("app_roles") or [])
+    global_roles = list(pdp.get("globalRoles") or intro.get("roles") or [])
+    user = await upsert_connect_user(
+        session,
+        sub=str(intro["sub"]),
+        username=intro.get("username") or intro.get("github_login"),
+        display_name=intro.get("name") or intro.get("username"),
+        email=intro.get("email"),
+        app_roles=app_roles,
+        global_roles=global_roles,
+    )
+    if request is not None:
+        request.state.connect_auth = {
+            "auth_kind": "connect_bearer",
+            "token": raw_token,
+            "token_kind": intro.get("token_kind", "jwt"),
+            "sub": str(intro["sub"]),
+            "scopes": list(intro.get("scopes") or []),
+            "global_roles": global_roles,
+            "app_roles": app_roles,
+            "app_permissions": list(pdp.get("appPermissions") or intro.get("app_permissions") or []),
+            "app_denied_permissions": list(pdp.get("appDeniedPermissions") or intro.get("app_denied_permissions") or []),
+            "access_mode": pdp.get("accessMode", "open"),
+        }
+    return user
+
+
+async def _enforce_connect_pdp_for_session_user(
+    user: User,
+    request: Request,
+    *,
+    permissions: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """For Connect-linked users (WebSession or local astro_ key), verify live status & permissions via Connect PDP."""
+    if not user.connect_sub or not is_connect_configured():
+        return None
+    req_perms = permissions or ["platform:access"]
+    pdp_status, pdp = await check_connect_authz(
+        user_id=user.connect_sub,
+        permissions=req_perms,
+        use_cache=True,
+    )
+    if pdp_status >= 500:
+        raise HTTPException(status_code=503, detail="Annealing Connect PDP temporarily unavailable")
+    if pdp_status != 200 or not pdp.get("allowed"):
+        reason = str(pdp.get("reason") or "access_denied")
+        if reason in {"user_disabled", "user_not_found"}:
+            raise HTTPException(status_code=401, detail=f"Annealing Connect account inactive ({reason})")
+        missing = pdp.get("missingPermissions") or []
+        suffix = f"; missing={','.join(missing)}" if missing else ""
+        raise HTTPException(
+            status_code=403,
+            detail=f"Annealing Connect denied permission ({reason}{suffix})",
+        )
+    request.state.connect_auth = {
+        "auth_kind": "connect_session",
+        "token": None,
+        "token_kind": "session",
+        "sub": user.connect_sub,
+        "scopes": ["*"],
+        "global_roles": list(pdp.get("globalRoles") or []),
+        "app_roles": list(pdp.get("appRoles") or []),
+        "app_permissions": list(pdp.get("appPermissions") or []),
+        "app_denied_permissions": list(pdp.get("appDeniedPermissions") or []),
+        "access_mode": pdp.get("accessMode", "open"),
+    }
+    return pdp
 
 
 async def get_current_user(
@@ -230,9 +305,11 @@ async def get_current_user(
             user = await session.get(User, key_row.user_id)
             if user is None:
                 raise HTTPException(status_code=401, detail="User not found")
+            if user.connect_sub and is_connect_configured():
+                await _enforce_connect_pdp_for_session_user(user, request, permissions=["platform:access"])
             return user
 
-        connect_user = await verify_connect_bearer_token(raw_key, session)
+        connect_user = await verify_connect_bearer_token(raw_key, session, request=request)
         if connect_user is not None:
             enforce_rate_limit(f"connect_uid:{connect_user.id}", 120, 60)
             return connect_user
@@ -242,9 +319,78 @@ async def get_current_user(
     cookie_user = await _user_from_cookie(request, session)
     if cookie_user is not None:
         enforce_rate_limit(f"web_uid:{cookie_user.id}", 120, 60)
+        if cookie_user.connect_sub and is_connect_configured():
+            await _enforce_connect_pdp_for_session_user(cookie_user, request, permissions=["platform:access"])
         return cookie_user
 
     raise HTTPException(status_code=401, detail="Authentication required")
+
+
+def require_connect_permission(
+    permission: str,
+    *,
+    required_scope: str | None = None,
+    local_roles: set[str] | None = None,
+) -> Callable[..., Any]:
+    """Dependency factory enforcing real-time Annealing Connect PDP permissions + Bearer scope boundaries.
+
+    - Connect Bearer tokens (OAuth JWT / PAT / Agent Key): must carry `required_scope` (if specified)
+      AND pass real-time `POST /api/v1/authz/check` for `permission`.
+    - Connect-linked WebSession or local API Key users: must pass real-time `POST /api/v1/authz/check`
+      by `userId = user.connect_sub` for `permission`.
+    - Non-Connect local/test users (when `user.connect_sub` is None or Connect is unconfigured):
+      enforces `local_roles` if specified.
+    """
+
+    async def _dependency(
+        request: Request,
+        user: User = Depends(get_current_user),
+    ) -> User:
+        cauth = getattr(request.state, "connect_auth", None)
+        if is_connect_configured() and (cauth is not None or user.connect_sub):
+            # 1. Enforce OAuth/PAT token scope least-privilege for Connect Bearer tokens
+            if cauth and cauth.get("auth_kind") == "connect_bearer" and required_scope:
+                scopes = set(cauth.get("scopes") or [])
+                if required_scope not in scopes and "*" not in scopes:
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Connect Bearer token lacks required scope '{required_scope}'",
+                    )
+
+            # 2. Real-time Connect PDP check for platform permission (honors roles + explicit denies)
+            if cauth and cauth.get("auth_kind") == "connect_bearer" and cauth.get("token"):
+                pdp_status, pdp = await check_connect_authz(
+                    token=str(cauth["token"]),
+                    permissions=[permission],
+                    use_cache=True,
+                )
+            else:
+                pdp_status, pdp = await check_connect_authz(
+                    user_id=user.connect_sub,
+                    permissions=[permission],
+                    use_cache=True,
+                )
+
+            if pdp_status >= 500:
+                raise HTTPException(status_code=503, detail="Annealing Connect PDP temporarily unavailable")
+            if pdp_status != 200 or not pdp.get("allowed"):
+                reason = str(pdp.get("reason") or "missing_required_permission")
+                missing = pdp.get("missingPermissions") or [permission]
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Annealing Connect permission denied ({reason}; required={','.join(missing)})",
+                )
+            return user
+
+        # Fallback for local/test accounts not linked to Connect
+        if local_roles is not None and user.role not in local_roles:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Role '{user.role}' lacks permission '{permission}'",
+            )
+        return user
+
+    return _dependency
 
 
 async def get_optional_user(
@@ -260,7 +406,7 @@ async def get_optional_user(
         if key_row is not None:
             return await session.get(User, key_row.user_id)
         try:
-            return await verify_connect_bearer_token(raw_key, session)
+            return await verify_connect_bearer_token(raw_key, session, request=request)
         except HTTPException:
             return None
     return await _user_from_cookie(request, session)

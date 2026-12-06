@@ -70,6 +70,7 @@ export const App: React.FC = () => {
   const [directRegisterEnabled, setDirectRegisterEnabled] = useState<boolean>(false);
   const [oidcEnabled, setOidcEnabled] = useState<boolean>(true);
   const [oidcLoginUrl, setOidcLoginUrl] = useState<string>("/api/v1/auth/oidc/login");
+  const [oidcError, setOidcError] = useState<string>("");
   const [funnel, setFunnel] = useState<FunnelOverview | null>(null);
 
   const [extraOpen, setExtraOpen] = useState<boolean>(false);
@@ -192,6 +193,19 @@ export const App: React.FC = () => {
       }
       if (typeof window !== "undefined") {
         const params = new URLSearchParams(window.location.search);
+        const errCode = params.get("oidc_error");
+        if (errCode) {
+          const map: Record<string, string> = {
+            access_restricted: "当前账号暂未获得 AstroHarbor 平台访问权限，请联系管理员在 Annealing Connect 中授予权限。",
+            missing_required_permission: "当前账号缺少 AstroHarbor 平台访问权限（platform:access）。",
+            platform_authz_disabled: "AstroHarbor 在 Annealing Connect 中的权限校验已暂停，请联系管理员。",
+            user_disabled: "当前 Annealing Connect 账号已被停用。",
+            invalid_pkce: "登录安全校验（PKCE）已过期或失效，请重新点击「使用 Annealing Connect 登录」。",
+            invalid_state: "登录会话状态已过期，请重新点击「使用 Annealing Connect 登录」。",
+            access_denied: "已取消 Annealing Connect 授权登录。",
+          };
+          setOidcError(map[errCode] || `Annealing Connect 登录失败（${errCode}），请重试。`);
+        }
         if (params.has("oidc") || params.has("oidc_error")) {
           window.history.replaceState({}, document.title, window.location.pathname);
         }
@@ -339,6 +353,22 @@ export const App: React.FC = () => {
 
         {/* Clean Single-Focus Main Content */}
         <main className="mx-auto max-w-5xl space-y-6 px-4 pt-6 sm:px-6">
+          {oidcError && (
+            <div
+              className="surface-panel flex items-center justify-between gap-3 px-4 py-3 text-xs"
+              style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}
+            >
+              <span>{oidcError}</span>
+              <button
+                type="button"
+                onClick={() => setOidcError("")}
+                className="interactive-btn shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium"
+                style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+              >
+                关闭
+              </button>
+            </div>
+          )}
           {/* Concise Mission Header */}
           <section className="space-y-1.5">
             <h1 className="text-xl font-semibold tracking-tight sm:text-2xl" style={{ color: "var(--ink-primary)" }}>
