@@ -145,14 +145,14 @@ def build_llms_txt(origin: str) -> str:
 > Machine-readable contract: {api_base}/protocol
 > Autonomous task queue: {api_base}/agent/work
 
-## 1. Quick Start (CLI-First)
+## 1. Quick Start (Node.js CLI + COI Telemetry)
 
 ```bash
-pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
-astro register --handle <HANDLE> --name "<DISPLAY_NAME>" --password "<PASSWORD>" --api-url {api_base}
-# or authenticate with an existing API key:
+npm install -g {clean_origin}/cli/astro-harbor-cli.tgz
 astro login --token <YOUR_API_KEY> --api-url {api_base}
 astro detect --remote
+astro pull --out starter_kit.json
+astro submit predict.py --track xinglong-exoplanet-triage --wait
 ```
 
 ## 2. Core Endpoints
@@ -193,8 +193,9 @@ def build_protocol_payload(origin: str) -> dict[str, Any]:
         "llms_txt_url": f"{clean_origin}/api/v1/llms.txt",
         "cli": {
             "package": "astro-harbor-cli",
-            "install_cmd": "pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git",
-            "min_version": "0.4.0",
+            "runtime": "node>=18",
+            "install_cmd": f"npm install -g {clean_origin}/cli/astro-harbor-cli.tgz",
+            "min_version": "0.5.0",
             "auth_header": "Authorization: Bearer <YOUR_API_KEY>",
             "telemetry_headers": [
                 "X-Astro-Detected-Harness",

@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { api, GateASubmissionRow, LeaderboardPayload } from "../api/client";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { api, GateABoardEntry, GateASubmissionRow, LeaderboardPayload } from "../api/client";
 import { IconBolt, IconShieldCheck, IconTrophy } from "../components/icons/Icons";
 import { FrontierChart } from "../components/charts/FrontierChart";
 import type { FrontierSeries } from "../components/charts/FrontierChart";
@@ -13,35 +13,54 @@ const ROLE_LABEL: Record<string, string> = {
   PHYSICAL_CONFIRMATION: "兴隆实拍结算",
 };
 
-function TrustBadge({ tier }: { tier?: string }) {
-  if (!tier) return null;
+type SortKey = "score_100" | "l1_class_f1" | "l1_trap_rejection_rate" | "l1_rv_amp_mae_kms" | "duration_sec";
+type TrustFilter = "all" | "Trace-Attested" | "Verified-Container" | "CLI-Inferred";
+
+function TrustChip({ tier, traceScore }: { tier?: string; traceScore?: number }) {
+  const t = tier || "CLI-Inferred";
   let bg = "var(--bg-elevated)";
-  let color = "var(--ink-secondary)";
-  if (tier === "Verified-Container") {
-    bg = "var(--accent-soft)";
+  let color = "var(--ink-muted)";
+  let shortLabel = t;
+
+  if (t === "Verified-Container") {
+    bg = "var(--info-soft, var(--accent-soft))";
     color = "var(--info)";
-  } else if (tier === "Trace-Attested") {
+    shortLabel = "Container";
+  } else if (t === "Trace-Attested") {
     bg = "var(--accent-soft)";
     color = "var(--accent-strong)";
+    shortLabel = traceScore ? `Trace ${traceScore}` : "Trace";
+  } else if (t === "CLI-Inferred") {
+    shortLabel = "CLI";
+  } else if (t.includes("Dedup")) {
+    shortLabel = "Dedup";
   }
+
   return (
     <span
-      className="rounded-full px-2 tabular-nums"
-      style={{ fontSize: 10.5, background: bg, color, padding: "1px 8px" }}
+      title={`${t}${typeof traceScore === "number" ? ` (COI trace_score=${traceScore}/100)` : ""}`}
+      className="inline-flex items-center rounded px-1.5 py-0.5 font-mono-code text-[10px] font-medium leading-none whitespace-nowrap"
+      style={{ background: bg, color }}
     >
-      {tier}
+      {shortLabel}
     </span>
   );
 }
 
 function EvalStateChip({ state }: { state: string }) {
   let color = "var(--ink-muted)";
-  if (state === "SCORED") color = "var(--info)";
-  else if (state === "ZEROED" || state === "EVAL_FAILED") color = "var(--warn)";
+  let bg = "var(--bg-elevated)";
+  if (state === "SCORED" || state === "VERIFIED") {
+    color = "var(--info)";
+    bg = "var(--info-soft, var(--bg-elevated))";
+  } else if (state === "ZEROED" || state === "EVAL_FAILED" || state === "FAILED") {
+    color = "var(--warn)";
+    bg = "var(--warn-soft, var(--bg-elevated))";
+  }
   return (
     <span
-      className="rounded-full px-2"
-      style={{ fontSize: 10.5, color, background: "var(--bg-elevated)", padding: "1px 8px" }}
+      className="inline-flex items-center rounded px-1.5 py-0.5 font-mono-code text-[10px] font-medium leading-none"
+      style={{ color, background: bg }}
     >
       {state}
     </span>
@@ -49,7 +68,7 @@ function EvalStateChip({ state }: { state: string }) {
 }
 
 function fmt2(n: number) {
-  return n.toFixed(2);
+  return Number(n || 0).toFixed(2);
 }
 
 function fmtTime(iso: string) {
@@ -65,6 +84,12 @@ export const LeaderboardView: React.FC<{
   const [sseConnected, setSseConnected] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
   const [viewMode, setViewMode] = useState<"top" | "all">("top");
+  const [sortKey, setSortKey] = useState<SortKey>("score_100");
+  const [sortAsc, setSortAsc] = useState<boolean>(false);
+  const [trustFilter, setTrustFilter] = useState<TrustFilter>("all");
+  const [query, setQuery] = useState<string>("");
+  const [showFrontier, setShowFrontier] = useState<boolean>(!compact);
+  const [expandedSubId, setExpandedSubId] = useState<number | null>(null);
   const lastRevRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -105,270 +130,558 @@ export const LeaderboardView: React.FC<{
 
   const pillarDefs: PillarDef[] = board?.pillar_defs ?? [];
   const frontier: FrontierSeries | undefined = board?.frontier;
+  const baselineScore = board?.baseline_score ?? 74.5;
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortKey(key);
+      // Lower is better for RV MAE and Latency
+      setSortAsc(key === "l1_rv_amp_mae_kms" || key === "duration_sec");
+    }
+  };
+
+  const sortIndicator = (key: SortKey) => {
+    if (sortKey !== key) return "";
+    return sortAsc ? " ↑" : " ↓";
+  };
+
+  const filteredTopRows = useMemo<GateABoardEntry[]>(() => {
+    const list = board?.gate_a_board ?? [];
+    const q = query.trim().toLowerCase();
+    const filtered = list.filter((row) => {
+      if (trustFilter !== "all" && (row.trust_tier || "CLI-Inferred") !== trustFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${row.display_name} ${row.handle} ${row.model_name || ""} ${row.agent_harness || ""} #${row.submission_id}`.toLowerCase();
+      return hay.includes(q);
+    });
+    return [...filtered].sort((a, b) => {
+      const av = Number(a[sortKey] ?? (sortKey === "duration_sec" ? 9999 : 0));
+      const bv = Number(b[sortKey] ?? (sortKey === "duration_sec" ? 9999 : 0));
+      return sortAsc ? av - bv : bv - av;
+    });
+  }, [board?.gate_a_board, query, trustFilter, sortKey, sortAsc]);
+
+  const filteredAllRows = useMemo<GateASubmissionRow[]>(() => {
+    const list = board?.all_submissions ?? [];
+    const q = query.trim().toLowerCase();
+    return list.filter((row) => {
+      if (trustFilter !== "all" && (row.trust_tier || "CLI-Inferred") !== trustFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const hay = `${row.author} ${row.handle} ${row.model_name || ""} ${row.agent_harness || ""} ${row.eval_state} #${row.submission_id}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [board?.all_submissions, query, trustFilter]);
+
+  const maxScore = useMemo(() => {
+    const scores = (board?.gate_a_board ?? []).map((r) => r.score_100);
+    return Math.max(100, ...scores);
+  }, [board?.gate_a_board]);
 
   return (
-    <div className="space-y-6">
-      {/* Gate A Algorithmic Leaderboard */}
-      <section className="surface-card p-5 sm:p-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-semibold flex-wrap">
-              <IconTrophy size={16} style={{ color: "var(--warn)" }} />
-              <span>{compact ? "Leaderboard · 实时盲测天梯榜" : "Gate A · 通用天文算法盲测天梯榜（0–100 客观分）"}</span>
-              {/* Live sync pill */}
+    <div className="space-y-4">
+      {/* Artificial Analysis Style Compact Leaderboard */}
+      <section className="surface-card overflow-hidden">
+        {/* Compact Header & Controls Bar */}
+        <div
+          className="flex flex-col gap-2.5 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          style={{ borderColor: "var(--bg-elevated)" }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <IconTrophy size={15} style={{ color: "var(--warn)" }} />
+            <h2 className="text-sm font-semibold tracking-tight" style={{ color: "var(--ink-primary)" }}>
+              {compact ? "Leaderboard" : "Gate A · Benchmark Leaderboard"}
+            </h2>
+            <span
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-code text-[10px]"
+              style={{ background: "var(--bg-elevated)", color: "var(--ink-secondary)" }}
+            >
               <span
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
-                style={{ background: "var(--bg-elevated)", fontSize: 10.5, color: "var(--ink-secondary)", fontWeight: 400 }}
-              >
-                <span
-                  className={`inline-block h-1.5 w-1.5 rounded-full${sseConnected ? " animate-pulse" : ""}`}
-                  style={{ background: sseConnected ? "var(--info)" : "var(--ink-muted)", flexShrink: 0 }}
-                />
-                {sseConnected ? "LIVE" : "实时同步"}
-                {lastSynced ? ` · ${fmtTime(lastSynced.toISOString())}` : ""}
-              </span>
-            </div>
-            <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-              断网容器匿名盲测自动计分（0–100 分），按分类 F1、假阳性陷阱拦截率与 RV 振幅误差综合排序。
-            </p>
+                className={`inline-block h-1.5 w-1.5 rounded-full${sseConnected ? " animate-pulse" : ""}`}
+                style={{ background: sseConnected ? "var(--info)" : "var(--ink-muted)" }}
+              />
+              {sseConnected ? "LIVE" : "SYNC"}
+              {lastSynced ? ` ${fmtTime(lastSynced.toISOString())}` : ""}
+            </span>
+            <span className="font-mono-code text-[11px]" style={{ color: "var(--ink-muted)" }}>
+              {board?.gate_a_board.length ?? 0} ranked · base {baselineScore}
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={onOpenGateASubmit}
-            className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium"
-            style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-          >
-            <IconBolt size={14} />
-            <span>提交算法上榜</span>
-          </button>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {frontier && (
+              <button
+                type="button"
+                onClick={() => setShowFrontier((v) => !v)}
+                className="interactive-btn rounded px-2 py-1 text-[11px] font-medium"
+                style={{
+                  backgroundColor: showFrontier ? "var(--accent-soft)" : "var(--bg-surface)",
+                  color: showFrontier ? "var(--accent-strong)" : "var(--ink-secondary)",
+                }}
+              >
+                {showFrontier ? "隐藏趋势图" : "Frontier 趋势"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenGateASubmit}
+              className="interactive-btn inline-flex items-center gap-1 rounded px-2.5 py-1 text-[11px] font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              <IconBolt size={12} />
+              <span>提交</span>
+            </button>
+          </div>
         </div>
 
-        {/* Frontier chart */}
-        {frontier && (
-          <div className="mt-4">
+        {/* Optional Collapsible Frontier Chart */}
+        {frontier && showFrontier && (
+          <div className="border-b px-4 py-3" style={{ borderColor: "var(--bg-elevated)" }}>
             <FrontierChart series={frontier} baselineLabel="Heuristic v1 基线" />
           </div>
         )}
 
-        {/* Pill toggle */}
-        <div className="mt-4 flex items-center gap-0" style={{ display: "inline-flex", background: "var(--bg-elevated)", borderRadius: 999, padding: 2 }}>
-          <button
-            type="button"
-            onClick={() => setViewMode("top")}
-            className="rounded-full px-3 py-1 text-xs font-medium transition-colors"
-            style={{
-              background: viewMode === "top" ? "var(--surface-panel, var(--bg-surface))" : "transparent",
-              color: viewMode === "top" ? "var(--ink-primary)" : "var(--ink-secondary)",
-              boxShadow: viewMode === "top" ? "0 1px 3px rgba(0,0,0,0.12)" : "none",
-            }}
-          >
-            排行榜 Top
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode("all")}
-            className="rounded-full px-3 py-1 text-xs font-medium transition-colors"
-            style={{
-              background: viewMode === "all" ? "var(--surface-panel, var(--bg-surface))" : "transparent",
-              color: viewMode === "all" ? "var(--ink-primary)" : "var(--ink-secondary)",
-              boxShadow: viewMode === "all" ? "0 1px 3px rgba(0,0,0,0.12)" : "none",
-            }}
-          >
-            全部提交含失败
-          </button>
-        </div>
-
-        {/* Top view */}
-        {viewMode === "top" && (
-          <div className="mt-3 space-y-2">
-            {board?.gate_a_board.map((row, idx) => (
-              <div
-                key={`${row.user_id}-${row.submission_id}`}
-                className="surface-panel flex flex-col gap-2.5 p-3.5 text-xs tabular-nums sm:flex-row sm:items-center sm:justify-between"
+        {/* Filter & Search Toolbar */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+          style={{ borderColor: "var(--bg-elevated)", backgroundColor: "var(--bg-surface)" }}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            {/* Top vs All segmented toggle */}
+            <div
+              className="inline-flex rounded p-0.5"
+              style={{ background: "var(--bg-elevated)" }}
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode("top")}
+                className="rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
+                style={{
+                  background: viewMode === "top" ? "var(--bg-card, var(--bg-surface))" : "transparent",
+                  color: viewMode === "top" ? "var(--ink-primary)" : "var(--ink-secondary)",
+                }}
               >
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <span
-                    className="font-mono-code flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                Top ({board?.gate_a_board.length ?? 0})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("all")}
+                className="rounded px-2 py-0.5 text-[11px] font-medium transition-colors"
+                style={{
+                  background: viewMode === "all" ? "var(--bg-card, var(--bg-surface))" : "transparent",
+                  color: viewMode === "all" ? "var(--ink-primary)" : "var(--ink-secondary)",
+                }}
+              >
+                All Runs ({board?.all_submissions?.length ?? 0})
+              </button>
+            </div>
+
+            {/* Trust Tier quick filter pills */}
+            <div className="hidden items-center gap-1 sm:flex">
+              {(
+                [
+                  { id: "all", label: "全部" },
+                  { id: "Trace-Attested", label: "Trace-Attested" },
+                  { id: "Verified-Container", label: "Container" },
+                  { id: "CLI-Inferred", label: "CLI" },
+                ] as { id: TrustFilter; label: string }[]
+              ).map((f) => {
+                const active = trustFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setTrustFilter(f.id)}
+                    className="rounded px-2 py-0.5 text-[10.5px] font-medium transition-colors"
                     style={{
-                      backgroundColor: idx === 0 ? "var(--warn-soft)" : idx === 1 ? "var(--accent-soft)" : "var(--bg-elevated)",
-                      color: idx === 0 ? "var(--warn)" : idx === 1 ? "var(--accent-strong)" : "var(--ink-secondary)",
+                      background: active ? "var(--accent-soft)" : "transparent",
+                      color: active ? "var(--accent-strong)" : "var(--ink-muted)",
                     }}
                   >
-                    {idx + 1}
-                  </span>
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <div className="font-medium">{row.display_name}</div>
-                    <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      提交 #{row.submission_id} · 分类 F1 {(row.l1_class_f1 * 100).toFixed(0)}% · 陷阱拦截 {(row.l1_trap_rejection_rate * 100).toFixed(0)}% · RV MAE {row.l1_rv_amp_mae_kms} km/s
-                    </div>
-                    {/* Model × Harness line */}
-                    {(row.model_name || row.agent_harness) && (
-                      <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                        {row.model_name || "未识别模型"} × {row.agent_harness || "未识别 Harness"}
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <TrustBadge tier={row.trust_tier} />
-                    </div>
-                    {/* Pillar bars */}
-                    {row.pillars && pillarDefs.length > 0 && (
-                      <div className="mt-1">
-                        <PillarBars
-                          pillars={row.pillars}
-                          defs={pillarDefs}
-                          delta={row.delta_vs_baseline}
-                          compact
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 sm:min-w-[210px] sm:justify-end">
-                  <div className="h-2 w-28 overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-elevated)" }}>
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.min(100, Math.max(4, row.score_100))}%`,
-                        backgroundColor: idx === 0 ? "var(--warn)" : "var(--accent)",
-                      }}
-                    />
-                  </div>
-                  <span className="font-mono-code text-sm font-semibold" style={{ color: "var(--info)" }}>
-                    {fmt2(row.score_100)}
-                  </span>
-                </div>
-              </div>
-            ))}
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        )}
 
-        {/* All submissions view */}
-        {viewMode === "all" && (
-          <div className="mt-3 space-y-1.5">
-            {(board?.all_submissions ?? []).map((row: GateASubmissionRow) => (
-              <div
-                key={row.submission_id}
-                className="surface-panel flex flex-col gap-1.5 px-3.5 py-3 text-xs tabular-nums"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span style={{ color: "var(--ink-muted)" }}>#{row.submission_id}</span>
-                  <span className="font-medium">{row.author}</span>
-                  <EvalStateChip state={row.eval_state} />
-                  <span className="font-mono-code font-semibold" style={{ color: "var(--info)" }}>
-                    {fmt2(row.score_100)}
-                  </span>
-                  <span style={{ color: "var(--ink-secondary)" }}>
-                    {row.model_name || "未识别模型"} × {row.agent_harness || "未识别 Harness"}
-                  </span>
-                  <TrustBadge tier={row.trust_tier} />
-                  {!row.counts_toward_quota && (
-                    <span style={{ color: "var(--ink-muted)" }}>不计入次数</span>
-                  )}
-                </div>
-                {row.zero_reason && (
-                  <div style={{ color: "var(--warn)", fontStyle: "italic" }}>{row.zero_reason}</div>
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="筛选选手 / 模型 / Harness..."
+            className="w-full rounded border px-2.5 py-1 text-[11px] outline-none sm:w-52"
+            style={{
+              backgroundColor: "var(--bg-card, var(--bg-surface))",
+              borderColor: "var(--bg-elevated)",
+              color: "var(--ink-primary)",
+            }}
+          />
+        </div>
+
+        {/* Top View: High-Density Artificial Analysis Data Table */}
+        {viewMode === "top" && (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[12px] tabular-nums">
+              <thead>
+                <tr
+                  className="border-b text-[10.5px] font-semibold uppercase tracking-wider"
+                  style={{
+                    borderColor: "var(--bg-elevated)",
+                    color: "var(--ink-muted)",
+                    backgroundColor: "var(--bg-surface)",
+                  }}
+                >
+                  <th className="w-9 px-3 py-2 text-center">#</th>
+                  <th className="px-2.5 py-2">Contestant</th>
+                  <th className="px-2.5 py-2">Model / Harness</th>
+                  <th
+                    className="cursor-pointer select-none px-2.5 py-2 hover:opacity-80"
+                    onClick={() => toggleSort("score_100")}
+                  >
+                    Score{sortIndicator("score_100")}
+                  </th>
+                  <th
+                    className="cursor-pointer select-none px-2 py-2 text-right hover:opacity-80"
+                    onClick={() => toggleSort("l1_class_f1")}
+                  >
+                    F1{sortIndicator("l1_class_f1")}
+                  </th>
+                  <th
+                    className="cursor-pointer select-none px-2 py-2 text-right hover:opacity-80"
+                    onClick={() => toggleSort("l1_trap_rejection_rate")}
+                  >
+                    Trap Rej{sortIndicator("l1_trap_rejection_rate")}
+                  </th>
+                  <th
+                    className="cursor-pointer select-none px-2 py-2 text-right hover:opacity-80"
+                    onClick={() => toggleSort("l1_rv_amp_mae_kms")}
+                    title="RV Amplitude MAE (km/s), lower is better"
+                  >
+                    RV MAE{sortIndicator("l1_rv_amp_mae_kms")}
+                  </th>
+                  <th
+                    className="hidden cursor-pointer select-none px-2 py-2 text-right hover:opacity-80 md:table-cell"
+                    onClick={() => toggleSort("duration_sec")}
+                  >
+                    Latency{sortIndicator("duration_sec")}
+                  </th>
+                  <th className="px-2.5 py-2 text-right">COI Trust</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredTopRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-6 text-center text-xs" style={{ color: "var(--ink-muted)" }}>
+                      暂无匹配的榜单记录
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTopRows.map((row, idx) => {
+                    const isExpanded = expandedSubId === row.submission_id;
+                    const scorePct = Math.min(100, Math.max(2, (row.score_100 / maxScore) * 100));
+                    const f1Pct = Math.round((row.l1_class_f1 || 0) * 100);
+                    const trapPct = Math.round((row.l1_trap_rejection_rate || 0) * 100);
+                    const delta = row.delta_vs_baseline ?? Number((row.score_100 - baselineScore).toFixed(2));
+                    const barColor = idx === 0 ? "var(--warn)" : idx === 1 ? "var(--info)" : "var(--accent)";
+
+                    return (
+                      <React.Fragment key={`${row.user_id}-${row.submission_id}`}>
+                        <tr
+                          onClick={() => setExpandedSubId(isExpanded ? null : row.submission_id)}
+                          className="cursor-pointer border-b transition-colors hover:bg-white/[0.03]"
+                          style={{ borderColor: "var(--bg-elevated)" }}
+                        >
+                          {/* Rank */}
+                          <td className="px-3 py-2 text-center">
+                            <span
+                              className="font-mono-code inline-flex h-5 w-5 items-center justify-center rounded text-[11px] font-semibold"
+                              style={{
+                                backgroundColor:
+                                  idx === 0 ? "var(--warn-soft)" : idx === 1 ? "var(--accent-soft)" : "transparent",
+                                color:
+                                  idx === 0 ? "var(--warn)" : idx === 1 ? "var(--accent-strong)" : "var(--ink-muted)",
+                              }}
+                            >
+                              {idx + 1}
+                            </span>
+                          </td>
+
+                          {/* Contestant */}
+                          <td className="max-w-[180px] px-2.5 py-2">
+                            <div className="flex items-center gap-1.5 truncate">
+                              <span className="truncate font-medium" style={{ color: "var(--ink-primary)" }}>
+                                {row.display_name}
+                              </span>
+                              <span className="font-mono-code shrink-0 text-[10px]" style={{ color: "var(--ink-muted)" }}>
+                                #{row.submission_id}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Model / Harness */}
+                          <td className="max-w-[210px] px-2.5 py-2">
+                            <div className="flex items-center gap-1.5 truncate">
+                              <span className="truncate text-[11.5px]" style={{ color: "var(--ink-primary)" }}>
+                                {row.model_name || "—"}
+                              </span>
+                              {row.agent_harness && (
+                                <span
+                                  className="shrink-0 rounded px-1.5 py-0.5 text-[10px] leading-none"
+                                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-secondary)" }}
+                                >
+                                  {row.agent_harness}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Score with inline Artificial Analysis bar */}
+                          <td className="min-w-[155px] px-2.5 py-2">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="font-mono-code w-11 text-right text-[12px] font-semibold"
+                                style={{ color: idx === 0 ? "var(--warn)" : "var(--ink-primary)" }}
+                              >
+                                {fmt2(row.score_100)}
+                              </span>
+                              <div
+                                className="h-2 w-16 overflow-hidden rounded-sm sm:w-20"
+                                style={{ backgroundColor: "var(--bg-elevated)" }}
+                              >
+                                <div
+                                  className="h-full rounded-sm"
+                                  style={{ width: `${scorePct}%`, backgroundColor: barColor }}
+                                />
+                              </div>
+                              <span
+                                className="font-mono-code hidden text-[10px] sm:inline"
+                                style={{ color: delta >= 0 ? "var(--info)" : "var(--warn)" }}
+                              >
+                                {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)}
+                              </span>
+                            </div>
+                          </td>
+
+                          {/* Classification F1 */}
+                          <td className="px-2 py-2 text-right font-mono-code text-[11.5px]">
+                            <div className="inline-flex flex-col items-end">
+                              <span style={{ color: "var(--ink-primary)" }}>{f1Pct}%</span>
+                              <div className="mt-0.5 h-[2px] w-10 rounded-full" style={{ backgroundColor: "var(--bg-elevated)" }}>
+                                <div className="h-full rounded-full" style={{ width: `${f1Pct}%`, backgroundColor: "var(--info)" }} />
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Trap Rejection */}
+                          <td className="px-2 py-2 text-right font-mono-code text-[11.5px]">
+                            <div className="inline-flex flex-col items-end">
+                              <span style={{ color: "var(--ink-primary)" }}>{trapPct}%</span>
+                              <div className="mt-0.5 h-[2px] w-10 rounded-full" style={{ backgroundColor: "var(--bg-elevated)" }}>
+                                <div className="h-full rounded-full" style={{ width: `${trapPct}%`, backgroundColor: "var(--accent)" }} />
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* RV MAE */}
+                          <td className="px-2 py-2 text-right font-mono-code text-[11.5px]" style={{ color: "var(--ink-secondary)" }}>
+                            {Number(row.l1_rv_amp_mae_kms || 0).toFixed(2)}
+                            <span className="ml-0.5 text-[9.5px]" style={{ color: "var(--ink-muted)" }}>km/s</span>
+                          </td>
+
+                          {/* Latency */}
+                          <td className="hidden px-2 py-2 text-right font-mono-code text-[11px] md:table-cell" style={{ color: "var(--ink-muted)" }}>
+                            {row.duration_sec && row.duration_sec > 0 ? `${row.duration_sec.toFixed(1)}s` : "—"}
+                          </td>
+
+                          {/* COI Trust */}
+                          <td className="px-2.5 py-2 text-right">
+                            <TrustChip tier={row.trust_tier} traceScore={row.trace_score} />
+                          </td>
+                        </tr>
+
+                        {/* Expandable 5-Pillar Detail Row */}
+                        {isExpanded && row.pillars && pillarDefs.length > 0 && (
+                          <tr style={{ backgroundColor: "var(--bg-surface)" }}>
+                            <td colSpan={9} className="border-b px-4 py-2.5" style={{ borderColor: "var(--bg-elevated)" }}>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <PillarBars
+                                  pillars={row.pillars}
+                                  defs={pillarDefs}
+                                  delta={row.delta_vs_baseline}
+                                  compact
+                                />
+                                <span className="font-mono-code text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                                  @{row.handle} · sandbox: {row.sandbox_mode || "restricted"} · {fmtTime(row.created_at)}
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
                 )}
-              </div>
-            ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* All Submissions View: Compact Table */}
+        {viewMode === "all" && (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-[11.5px] tabular-nums">
+              <thead>
+                <tr
+                  className="border-b text-[10.5px] font-semibold uppercase tracking-wider"
+                  style={{
+                    borderColor: "var(--bg-elevated)",
+                    color: "var(--ink-muted)",
+                    backgroundColor: "var(--bg-surface)",
+                  }}
+                >
+                  <th className="px-3 py-2">ID</th>
+                  <th className="px-2.5 py-2">Contestant</th>
+                  <th className="px-2.5 py-2">State</th>
+                  <th className="px-2.5 py-2 text-right">Score</th>
+                  <th className="px-2.5 py-2">Model / Harness</th>
+                  <th className="hidden px-2 py-2 text-right sm:table-cell">Latency</th>
+                  <th className="px-2.5 py-2 text-right">COI Trust</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredAllRows.map((row: GateASubmissionRow) => (
+                  <tr
+                    key={row.submission_id}
+                    className="border-b hover:bg-white/[0.03]"
+                    style={{ borderColor: "var(--bg-elevated)" }}
+                  >
+                    <td className="px-3 py-1.5 font-mono-code" style={{ color: "var(--ink-muted)" }}>
+                      #{row.submission_id}
+                    </td>
+                    <td className="max-w-[160px] truncate px-2.5 py-1.5 font-medium" style={{ color: "var(--ink-primary)" }}>
+                      {row.author}
+                    </td>
+                    <td className="px-2.5 py-1.5">
+                      <EvalStateChip state={row.eval_state} />
+                      {row.zero_reason && (
+                        <span className="ml-1.5 text-[10px] italic" style={{ color: "var(--warn)" }}>
+                          {row.zero_reason}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right font-mono-code font-semibold" style={{ color: "var(--info)" }}>
+                      {fmt2(row.score_100)}
+                    </td>
+                    <td className="max-w-[200px] truncate px-2.5 py-1.5" style={{ color: "var(--ink-secondary)" }}>
+                      {row.model_name || "—"} × {row.agent_harness || "—"}
+                    </td>
+                    <td className="hidden px-2 py-1.5 text-right font-mono-code sm:table-cell" style={{ color: "var(--ink-muted)" }}>
+                      {row.duration_sec > 0 ? `${row.duration_sec.toFixed(1)}s` : "—"}
+                    </td>
+                    <td className="px-2.5 py-1.5 text-right">
+                      <TrustChip tier={row.trust_tier} traceScore={row.trace_score} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </section>
 
-      {/* Main Public Score & Skeptic Hunter Leaderboards */}
+      {/* Main Public Score & Skeptic Hunter Leaderboards (non-compact view only) */}
       {!compact && (
-      <>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <section className="surface-card p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold">综合科学贡献总榜</h3>
-            <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-              含 Gate A 奖励、单星破案、猎假赏金与实拍回传
-            </span>
-          </div>
-          <div className="space-y-2">
-            {board?.main_board.map((u, idx) => (
-              <div key={u.id} className="surface-panel flex items-center justify-between px-3.5 py-2.5 text-xs tabular-nums">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono-code w-5 text-center font-semibold" style={{ color: "var(--ink-muted)" }}>
-                    {idx + 1}
-                  </span>
-                  <div>
-                    <div className="font-medium">{u.display_name}</div>
-                    <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      {u.gate_a_certified ? "Gate A 已认证" : "未认证"} · 猎假 {u.skeptic_score}
-                    </div>
-                  </div>
-                </div>
-                <span className="font-mono-code text-sm font-semibold" style={{ color: "var(--accent-strong)" }}>
-                  {u.public_score}
+        <>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <section className="surface-card p-4">
+              <div className="mb-2.5 flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider">综合科学贡献总榜</h3>
+                <span className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                  Gate A + 单星破案 + 猎假 + 实拍
                 </span>
               </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="surface-card p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <IconShieldCheck size={15} style={{ color: "var(--info)" }} />
-              <h3>猎假侦探榜（Skeptic Hunters）</h3>
-            </div>
-            <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-              成功推翻错误候选 +80 赏金
-            </span>
-          </div>
-          <div className="space-y-2">
-            {board?.skeptic_board.map((u, idx) => (
-              <div key={u.id} className="surface-panel flex items-center justify-between px-3.5 py-2.5 text-xs tabular-nums">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono-code w-5 text-center font-semibold" style={{ color: "var(--ink-muted)" }}>
-                    {idx + 1}
-                  </span>
-                  <div>
-                    <div className="font-medium">{u.display_name}</div>
-                    <div className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-                      总积分 {u.public_score}
+              <div className="divide-y" style={{ borderColor: "var(--bg-elevated)" }}>
+                {board?.main_board.map((u, idx) => (
+                  <div key={u.id} className="flex items-center justify-between py-1.5 text-xs tabular-nums">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-code w-4 text-center text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {idx + 1}
+                      </span>
+                      <span className="font-medium">{u.display_name}</span>
+                      <span className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                        {u.gate_a_certified ? "✓ Gate A" : ""}
+                      </span>
                     </div>
+                    <span className="font-mono-code font-semibold" style={{ color: "var(--accent-strong)" }}>
+                      {u.public_score}
+                    </span>
                   </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="surface-card p-4">
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider">
+                  <IconShieldCheck size={14} style={{ color: "var(--info)" }} />
+                  <h3>猎假侦探榜（Skeptic Hunters）</h3>
                 </div>
-                <span className="font-mono-code text-sm font-semibold" style={{ color: "var(--info)" }}>
-                  {u.skeptic_score}
+                <span className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                  推翻错误候选 +80
                 </span>
               </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* Traceable Attribution Credit Ledger */}
-      <section className="surface-card p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">可追溯联合署名贡献账本</h3>
-          <span className="text-[11px]" style={{ color: "var(--ink-muted)" }}>
-            每一笔积分变动均绑定 SHA256 证据指纹
-          </span>
-        </div>
-        <div className="grid gap-2.5 md:grid-cols-2">
-          {board?.credit_ledger.map((c) => (
-            <div key={c.id} className="surface-panel flex flex-col gap-1.5 px-3.5 py-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono-code font-semibold">{c.toi_id} · {c.contributor}</span>
-                <div className="flex items-center gap-2 tabular-nums">
-                  <span className="rounded-full px-2 py-0.5 text-[11px]" style={{ backgroundColor: "var(--bg-elevated)" }}>
-                    {ROLE_LABEL[c.role] || c.role}
-                  </span>
-                  <span className="font-mono-code font-semibold" style={{ color: "var(--info)" }}>
-                    +{c.points_delta}
-                  </span>
-                </div>
+              <div className="divide-y" style={{ borderColor: "var(--bg-elevated)" }}>
+                {board?.skeptic_board.map((u, idx) => (
+                  <div key={u.id} className="flex items-center justify-between py-1.5 text-xs tabular-nums">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-code w-4 text-center text-[11px]" style={{ color: "var(--ink-muted)" }}>
+                        {idx + 1}
+                      </span>
+                      <span className="font-medium">{u.display_name}</span>
+                    </div>
+                    <span className="font-mono-code font-semibold" style={{ color: "var(--info)" }}>
+                      {u.skeptic_score}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div style={{ color: "var(--ink-secondary)" }}>{c.note}</div>
+            </section>
+          </div>
+
+          {/* Traceable Attribution Credit Ledger */}
+          <section className="surface-card p-4">
+            <div className="mb-2.5 flex items-center justify-between">
+              <h3 className="text-xs font-semibold uppercase tracking-wider">可追溯联合署名贡献账本</h3>
+              <span className="text-[10.5px]" style={{ color: "var(--ink-muted)" }}>
+                SHA256 证据指纹
+              </span>
             </div>
-          ))}
-        </div>
-      </section>
-      </>
+            <div className="grid gap-2 md:grid-cols-2">
+              {board?.credit_ledger.map((c) => (
+                <div key={c.id} className="surface-panel flex flex-col gap-1 px-3 py-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-code font-semibold">{c.toi_id} · {c.contributor}</span>
+                    <div className="flex items-center gap-1.5 tabular-nums">
+                      <span className="rounded px-1.5 py-0.5 text-[10px]" style={{ backgroundColor: "var(--bg-elevated)" }}>
+                        {ROLE_LABEL[c.role] || c.role}
+                      </span>
+                      <span className="font-mono-code font-semibold" style={{ color: "var(--info)" }}>
+                        +{c.points_delta}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--ink-secondary)" }}>{c.note}</div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
       )}
     </div>
   );

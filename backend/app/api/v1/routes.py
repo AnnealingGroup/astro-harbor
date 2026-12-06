@@ -17,7 +17,7 @@ import httpx
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -163,6 +163,20 @@ astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
 async def probe_telemetry(request: Request) -> dict[str, Any]:
     """Return the canonical Model, Agent Harness, Provider, and Trace Attestation detected from this request."""
     return resolve_telemetry(request=request)
+
+
+@router.get("/cli/astro-harbor-cli.tgz")
+async def download_node_cli_tarball() -> FileResponse:
+    """Serve the zero-dependency Node.js CLI & COI tarball for direct `npm install -g`."""
+    tgz_path = Path(__file__).resolve().parents[2] / "static_cli" / "astro-harbor-cli.tgz"
+    if not tgz_path.is_file():
+        raise HTTPException(status_code=404, detail="CLI package not found")
+    return FileResponse(
+        path=str(tgz_path),
+        media_type="application/gzip",
+        filename="astro-harbor-cli.tgz",
+        headers={"Cache-Control": "public, max-age=300"},
+    )
 
 
 def _api_origin_from_request(request: Request) -> str:
@@ -1465,6 +1479,10 @@ async def _handle_plan_c_json_submission(
     script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_{script_filename}"
     saved_script = _store.save_bytes(script_rel, script_bytes)
 
+    raw_trace = payload.get("trace_summary") if isinstance(payload.get("trace_summary"), dict) else None
+    if raw_trace is not None and agent_meta.get("trace_sha256") and not raw_trace.get("trace_sha256"):
+        raw_trace = {**raw_trace, "trace_sha256": agent_meta.get("trace_sha256")}
+
     telemetry = resolve_telemetry(
         request=request,
         explicit_model=model_name,
@@ -1472,7 +1490,7 @@ async def _handle_plan_c_json_submission(
         explicit_provider=model_provider,
         verdict_obj=verdict_obj if verdict_obj else None,
         script_text=script_content,
-        trace_summary={"trace_sha256": agent_meta.get("trace_sha256")} if agent_meta.get("trace_sha256") else None,
+        trace_summary=raw_trace,
         eval_mode="gate_a_sandbox",
     )
 
@@ -1513,7 +1531,10 @@ async def _handle_plan_c_json_submission(
             "submission_id": sub.id,
             "status": "queued",
             "eval_state": sub.eval_state,
+            "model_name": sub.model_name,
+            "agent_harness": sub.agent_harness,
             "trust_tier": sub.trust_tier,
+            "trace_score": int((sub.trace_attestation_json or {}).get("trace_score") or 0),
             "competition": competition,
             "track": raw_track,
             "content_sha256": content_sha,
@@ -2087,7 +2108,9 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "model_name": s.model_name,
                 "agent_harness": s.agent_harness,
                 "trust_tier": s.trust_tier or "CLI-Inferred",
+                "trace_score": int((s.trace_attestation_json or {}).get("trace_score") or 0),
                 "sandbox_mode": run.sandbox_mode if run else "restricted_subprocess",
+                "duration_sec": round(float(run.duration_sec), 2) if run else 0.0,
                 "l1_class_f1": round(float(metrics.get("l1_class_f1", 0.0)), 4),
                 "l1_trap_rejection_rate": round(float(metrics.get("l1_trap_rejection_rate", 0.0)), 4),
                 "l1_rv_amp_mae_kms": round(float(metrics.get("l1_rv_amp_mae_kms", 0.0)), 3),
@@ -2115,6 +2138,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "model_name": s.model_name,
                 "agent_harness": s.agent_harness,
                 "trust_tier": s.trust_tier or "CLI-Inferred",
+                "trace_score": int((s.trace_attestation_json or {}).get("trace_score") or 0),
                 "sandbox_mode": run.sandbox_mode if run else "pending",
                 "duration_sec": round(float(run.duration_sec), 2) if run else 0.0,
                 "created_at": s.created_at.isoformat(),

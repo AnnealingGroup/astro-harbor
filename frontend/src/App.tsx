@@ -37,23 +37,27 @@ function promptTokenStorageKey(userId: number): string {
 
 function buildStarterPrompt(origin: string, user: PublicUser | null, token: string): string {
   const apiBase = `${origin}/api/v1`;
+  const cliTgzUrl = `${origin}/cli/astro-harbor-cli.tgz`;
   const effectiveToken = user && token ? token : "<YOUR_PERSONAL_TOKEN__请先登录_astro.deltae.tech_自动填入>";
   const accountHint = user ? `账号：@${user.handle}` : "未登录占位符（请先登录获取个人 Token）";
 
   return `我正在参加退火科技 AstroHarbor 天文科学验证赛（astro-triage-bench v2.0）。
-请帮我端到端完成开发、本地预检，并直接提交 predict.py 盲测登榜（${accountHint}）：
+请帮我端到端完成开发、本地调试，并通过官方 Node.js CLI 提交 predict.py 盲测登榜（${accountHint}）：
 
-1. 配置个人鉴权环境变量：
-   export ASTRO_API_URL="${apiBase}"
-   export ASTRO_API_KEY="${effectiveToken}"
+1. 安装官方轻量 Node.js CLI（内置 COI 模块，提交时自动只读采集 Agent Harness、Model 与 Session Trace 轨迹）：
+   npm install -g ${cliTgzUrl}
 
-2. 下载公开开发集与题目说明：
-   curl -sS "$ASTRO_API_URL/tasks/gaia-toi-vetting-v1/starter-kit" -o starter_kit.json
+2. 绑定个人 Token 并验证 COI 遥测（Harness / Model / Trace）：
+   astro login --token "${effectiveToken}" --api-url "${apiBase}"
+   astro detect --remote
 
-3. 编写纯 Python 单文件预测脚本 \`predict.py\`（体积 <= 512 KB，断网沙箱运行，禁止外网请求与硬编码查表），在公开开发集上迭代优化分类 F1、假阳性陷阱拦截率与 RV 振幅误差。
+3. 拉取公开开发集与题目说明：
+   astro pull --out starter_kit.json
 
-4. 使用个人 Bearer Token 直接提交 \`predict.py\` 进行服务端盲测评分并实时登榜：
-   python3 -c 'import json, pathlib, urllib.request; src = pathlib.Path("predict.py").read_text(encoding="utf-8"); req = urllib.request.Request("${apiBase}/submissions", data=json.dumps({"track": "xinglong-exoplanet-triage", "mode": "inline_script", "script_content": src}).encode("utf-8"), headers={"Content-Type": "application/json", "Authorization": "Bearer ${effectiveToken}"}, method="POST"); print(urllib.request.urlopen(req).read().decode("utf-8"))'`;
+4. 编写纯 Python 单文件预测脚本 \`predict.py\`（体积 <= 512 KB，断网沙箱运行，禁止外网请求与硬编码查表），在公开开发集上迭代优化五分类 F1、假阳性陷阱拦截率与 RV 振幅误差。
+
+5. 使用官方 CLI 提交盲测并等待自动评分登榜（自动附带 COI Harness & Trace 存证）：
+   astro submit predict.py --track xinglong-exoplanet-triage --wait`;
 }
 
 export const App: React.FC = () => {
@@ -341,7 +345,7 @@ export const App: React.FC = () => {
               Gaia.AI 寻找新行星 · 天文科学验证赛
             </h1>
             <p className="text-xs leading-relaxed sm:text-sm" style={{ color: "var(--ink-secondary)" }}>
-              复制下方参赛提示词交给你的 AI Agent（Claude Code / Cursor / Codex），生成单文件 <code className="font-mono-code">predict.py</code> 并自动提交服务端断网盲测登榜。
+              复制下方参赛提示词交给你的 AI Agent（Claude Code / Cursor / Codex / Antigravity），通过官方 Node.js CLI（含 COI Harness &amp; Trace 采集）提交单文件 <code className="font-mono-code">predict.py</code> 断网盲测登榜。
             </p>
           </section>
 

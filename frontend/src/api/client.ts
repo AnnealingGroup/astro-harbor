@@ -36,6 +36,7 @@ export interface GateASubmissionRow {
   model_name?: string | null;
   agent_harness?: string | null;
   trust_tier?: string;
+  trace_score?: number;
   sandbox_mode?: string;
   duration_sec: number;
   created_at: string;
@@ -57,7 +58,9 @@ export interface GateABoardEntry {
   model_name?: string | null;
   agent_harness?: string | null;
   trust_tier?: string;
+  trace_score?: number;
   sandbox_mode?: string;
+  duration_sec?: number;
 }
 
 export interface ApiKeyMeta {
