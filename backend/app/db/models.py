@@ -146,6 +146,9 @@ class Submission(Base):
     trust_tier: Mapped[str] = mapped_column(String(32), default="CLI-Inferred")
     trace_attestation_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     public_reward: Mapped[float] = mapped_column(Float, default=0.0)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    competition: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    submission_mode: Mapped[str] = mapped_column(String(32), default="multipart")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

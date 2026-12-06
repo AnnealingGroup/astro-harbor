@@ -8,6 +8,8 @@ interface AccountModalProps {
   user: PublicUser | null;
   apiKey: string;
   demoSwitchEnabled: boolean;
+  oidcEnabled?: boolean;
+  oidcLoginUrl?: string;
   onClose: () => void;
   onAuthSuccess: (user: PublicUser, apiKey: string) => void;
   onLogout: () => Promise<void> | void;
@@ -19,6 +21,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   user,
   apiKey,
   demoSwitchEnabled,
+  oidcEnabled = true,
+  oidcLoginUrl = "/api/v1/auth/oidc/login",
   onClose,
   onAuthSuccess,
   onLogout,
@@ -531,6 +535,26 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           )
         ) : (
           <div className="space-y-4 text-xs">
+            {oidcEnabled && (
+              <div className="surface-panel flex flex-col gap-2.5 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-0.5">
+                  <div className="font-semibold" style={{ color: "var(--ink-primary)" }}>
+                    退火统一通行证（Annealing Connect OIDC）
+                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--ink-secondary)" }}>
+                    支持 GitHub 一键注册登录，自动获得比赛提交权限（competition:submit）
+                  </div>
+                </div>
+                <a
+                  href={oidcLoginUrl}
+                  className="interactive-btn inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+                >
+                  <IconShieldCheck size={14} />
+                  <span>使用 Annealing Connect 登录</span>
+                </a>
+              </div>
+            )}
             <div className="inline-flex flex-wrap rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
               {[
                 { id: "login" as const, label: "账号密码登录" },

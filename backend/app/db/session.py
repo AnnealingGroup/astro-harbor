@@ -45,6 +45,9 @@ async def init_db() -> None:
             "ALTER TABLE submissions ADD COLUMN counts_toward_quota BOOLEAN DEFAULT 1",
             "ALTER TABLE submissions ADD COLUMN trust_tier VARCHAR(32) DEFAULT 'CLI-Inferred'",
             "ALTER TABLE submissions ADD COLUMN trace_attestation_json JSON",
+            "ALTER TABLE submissions ADD COLUMN content_sha256 VARCHAR(64)",
+            "ALTER TABLE submissions ADD COLUMN competition VARCHAR(64)",
+            "ALTER TABLE submissions ADD COLUMN submission_mode VARCHAR(32) DEFAULT 'multipart'",
             "ALTER TABLE model_eval_runs ADD COLUMN trust_tier VARCHAR(32) DEFAULT 'Verified-Container'",
             "ALTER TABLE model_eval_runs ADD COLUMN trace_attestation_json JSON",
         ):
