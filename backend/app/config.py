@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     prefer_docker_sandbox: bool = True
     enable_demo_role_switch: bool = True
+    allow_direct_register: bool = False
     stream_token_secret: str = "astro-harbor-dev-stream-secret-change-in-prod"
     session_secret: str = "astro-harbor-dev-session-secret-change-in-prod"
     session_cookie_name: str = "astro_session"

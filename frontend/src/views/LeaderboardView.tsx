@@ -59,7 +59,8 @@ function fmtTime(iso: string) {
 
 export const LeaderboardView: React.FC<{
   onOpenGateASubmit: () => void;
-}> = ({ onOpenGateASubmit }) => {
+  compact?: boolean;
+}> = ({ onOpenGateASubmit, compact = false }) => {
   const [board, setBoard] = useState<LeaderboardPayload | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
   const [lastSynced, setLastSynced] = useState<Date | null>(null);
@@ -113,7 +114,7 @@ export const LeaderboardView: React.FC<{
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm font-semibold flex-wrap">
               <IconTrophy size={16} style={{ color: "var(--warn)" }} />
-              <span>Gate A · 通用天文算法盲测天梯榜（0–100 客观分）</span>
+              <span>{compact ? "Leaderboard · 实时盲测天梯榜" : "Gate A · 通用天文算法盲测天梯榜（0–100 客观分）"}</span>
               {/* Live sync pill */}
               <span
                 className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5"
@@ -123,12 +124,12 @@ export const LeaderboardView: React.FC<{
                   className={`inline-block h-1.5 w-1.5 rounded-full${sseConnected ? " animate-pulse" : ""}`}
                   style={{ background: sseConnected ? "var(--info)" : "var(--ink-muted)", flexShrink: 0 }}
                 />
-                实时同步
-                {lastSynced ? ` ${fmtTime(lastSynced.toISOString())}` : ""}
+                {sseConnected ? "LIVE" : "实时同步"}
+                {lastSynced ? ` · ${fmtTime(lastSynced.toISOString())}` : ""}
               </span>
             </div>
             <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
-              所有代码在服务端无网容器中针对 10 颗匿名盲测星运行，按分类 F1、假阳性归因、RV 振幅误差与防 `INCONCLUSIVE` 覆盖率自动计分。
+              断网容器匿名盲测自动计分（0–100 分），按分类 F1、假阳性陷阱拦截率与 RV 振幅误差综合排序。
             </p>
           </div>
           <button
@@ -275,6 +276,8 @@ export const LeaderboardView: React.FC<{
       </section>
 
       {/* Main Public Score & Skeptic Hunter Leaderboards */}
+      {!compact && (
+      <>
       <div className="grid gap-5 lg:grid-cols-2">
         <section className="surface-card p-5">
           <div className="mb-3 flex items-center justify-between">
@@ -365,6 +368,8 @@ export const LeaderboardView: React.FC<{
           ))}
         </div>
       </section>
+      </>
+      )}
     </div>
   );
 };

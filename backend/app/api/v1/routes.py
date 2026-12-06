@@ -391,6 +391,7 @@ async def auth_config() -> dict[str, Any]:
     oidc_enabled = bool(settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret)
     return {
         "demo_role_switch_enabled": settings.enable_demo_role_switch,
+        "direct_register_enabled": settings.allow_direct_register,
         "cookie_auth": True,
         "oidc_enabled": oidc_enabled,
         "oidc_client_id": settings.oidc_client_id,
@@ -487,7 +488,12 @@ async def register_user(
     response: Response,
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    enforce_rate_limit(f"reg:{client_ip(request)}", limit=10, window_sec=60)
+    if not settings.allow_direct_register:
+        raise HTTPException(
+            status_code=403,
+            detail="开放注册已关闭，请通过 Annealing Connect (OIDC) 登录参赛 / Direct registration is disabled. Please sign in with Annealing Connect.",
+        )
+    enforce_rate_limit(f"reg:{client_ip(request)}", limit=3, window_sec=3600)
     existing = await session.scalar(select(User).where(User.handle == body.handle))
     if existing is not None:
         raise HTTPException(status_code=409, detail="Handle already exists")
@@ -759,6 +765,44 @@ async def demo_switch(
 @router.get("/auth/me")
 async def auth_me(user: User = Depends(get_current_user)) -> dict[str, Any]:
     return to_public_user(user).model_dump()
+
+
+@router.post("/auth/prompt-token")
+async def mint_prompt_token(
+    rotate: bool = Query(default=False),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """Mint a personal Bearer API key for the logged-in user to embed directly in the one-click starter prompt."""
+    enforce_rate_limit(f"prompt_tok:{user.id}", limit=20, window_sec=3600)
+    if rotate:
+        await session.execute(
+            update(ApiKey)
+            .where(
+                ApiKey.user_id == user.id,
+                ApiKey.label == "Starter Prompt Token",
+                ApiKey.is_active == True,  # noqa: E712
+            )
+            .values(is_active=False)
+        )
+    raw_key = f"astro_ag_{secrets.token_urlsafe(20)}"
+    key_row = ApiKey(
+        user_id=user.id,
+        key_hash=hash_api_key(raw_key),
+        key_prefix=raw_key[:16],
+        agent_type="agent",
+        label="Starter Prompt Token",
+        is_active=True,
+    )
+    session.add(key_row)
+    await session.commit()
+    await session.refresh(key_row)
+    return {
+        "api_key": raw_key,
+        "key_prefix": key_row.key_prefix,
+        "handle": user.handle,
+        "display_name": user.display_name,
+    }
 
 
 @router.get("/overview/funnel")

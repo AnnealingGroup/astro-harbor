@@ -8,6 +8,7 @@ interface AccountModalProps {
   user: PublicUser | null;
   apiKey: string;
   demoSwitchEnabled: boolean;
+  directRegisterEnabled?: boolean;
   oidcEnabled?: boolean;
   oidcLoginUrl?: string;
   onClose: () => void;
@@ -21,6 +22,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   user,
   apiKey,
   demoSwitchEnabled,
+  directRegisterEnabled = false,
   oidcEnabled = true,
   oidcLoginUrl = "/api/v1/auth/oidc/login",
   onClose,
@@ -557,8 +559,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             )}
             <div className="inline-flex flex-wrap rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
               {[
-                { id: "login" as const, label: "账号密码登录" },
-                { id: "register" as const, label: "注册新账号" },
+                { id: "login" as const, label: "已有账号登录" },
+                ...(directRegisterEnabled ? [{ id: "register" as const, label: "注册新账号" }] : []),
                 { id: "token" as const, label: "API Key 登录" },
                 { id: "reset" as const, label: "恢复码重置密码" },
               ].map((m) => (

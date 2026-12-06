@@ -282,6 +282,7 @@ export const api = {
   getAuthConfig: () =>
     reqJson<{
       demo_role_switch_enabled: boolean;
+      direct_register_enabled?: boolean;
       cookie_auth: boolean;
       oidc_enabled?: boolean;
       oidc_client_id?: string;
@@ -332,6 +333,12 @@ export const api = {
       body: JSON.stringify({ handle, recovery_code, new_password }),
     }),
   getMe: (apiKey?: string) => reqJson<PublicUser>("/auth/me", undefined, apiKey),
+  mintPromptToken: (rotate = false, apiKey?: string) =>
+    reqJson<{ api_key: string; key_prefix: string; handle: string; display_name: string }>(
+      `/auth/prompt-token${rotate ? "?rotate=true" : ""}`,
+      { method: "POST" },
+      apiKey
+    ),
   listKeys: (apiKey?: string) => reqJson<ApiKeyMeta[]>("/auth/keys", undefined, apiKey),
   createKey: (agentType: string, apiKey?: string, label?: string, harnessHint?: string) =>
     reqJson<ApiKeyMeta>(
