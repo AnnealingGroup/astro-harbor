@@ -12,6 +12,7 @@
 - [ ] 环境变量 `ASTRO_PREFER_DOCKER_SANDBOX=true`（当前 `/etc/astro-harbor.env` 中为 `false`）
 - [ ] 兜底：安装 `bubblewrap`，并验证 `bwrap --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp /bin/true` 能跑通（受 AppArmor 限制时不要改宿主安全策略，让它自动回退）
 - [ ] 用 `BubblewrapSandbox.is_available()` / `DockerSandbox.is_available()` 确认实际选中的沙箱等级
+- [ ] **防泄题（对外开放打榜前必须完成）**：Bubblewrap 目前用 `--ro-bind / /`，RestrictedSubprocess 是普通子进程，两者都能读到 `blind_oracle/ground_truth.parquet`。修法：bubblewrap 用 `--tmpfs` 遮住平台代码和数据目录，只挂输入目录；没有 Docker 或 bubblewrap 时拒绝跑 Gate A 盲测；访问探测加「读到输入目录以外的数据文件即硬违规」。详见 `../AstroHarbor_评分规则对齐方案.md` §1.3
 
 ## 2. 反向代理 / 域名
 
