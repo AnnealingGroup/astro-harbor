@@ -279,7 +279,15 @@ async function reqJson<T>(path: string, init?: RequestInit, apiKey?: string): Pr
 }
 
 export const api = {
-  getAuthConfig: () => reqJson<{ demo_role_switch_enabled: boolean; cookie_auth: boolean }>("/auth/config"),
+  getAuthConfig: () =>
+    reqJson<{
+      demo_role_switch_enabled: boolean;
+      cookie_auth: boolean;
+      oidc_enabled?: boolean;
+      oidc_client_id?: string;
+      oidc_issuer?: string;
+      oidc_login_url?: string;
+    }>("/auth/config"),
   demoSwitch: (role: "contestant" | "skeptic" | "expert") =>
     reqJson<{ user: PublicUser; api_key: string }>("/auth/demo-switch", {
       method: "POST",
@@ -348,6 +356,44 @@ export const api = {
     reqJson<{ toi_id: string; obsid: string; points: [number, number][] }>(
       `/targets/${encodeURIComponent(toiId)}/lamost/${encodeURIComponent(obsid)}`
     ),
+  submitPlanCInlineScript: (
+    payload: {
+      competition?: string;
+      track: string;
+      mode?: "inline_script" | "github_ref";
+      script_filename?: string;
+      script_content: string;
+      public_predictions?: any;
+      agent_metadata?: { model?: string; framework?: string; trace_sha256?: string };
+    },
+    apiKey?: string
+  ) =>
+    reqJson<{
+      submission_id: number;
+      status: string;
+      eval_state?: string;
+      competition?: string;
+      track?: string;
+      content_sha256: string;
+      deduplicated: boolean;
+      public_reward?: number;
+      poll_url: string;
+      stream_token?: string;
+    }>(
+      "/submissions",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          competition: "astro-triage-bench-v2",
+          mode: "inline_script",
+          script_filename: "predict.py",
+          ...payload,
+        }),
+      },
+      apiKey
+    ),
+  getSubmission: (submissionId: number, apiKey?: string) => reqJson<any>(`/submissions/${submissionId}`, undefined, apiKey),
   claimBatch: (batchId: number, toiIds: string[] | null, track: string, apiKey?: string) =>
     reqJson<any>(
       `/batches/${batchId}/claim`,

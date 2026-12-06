@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
+import httpx
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import PlainTextResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import desc, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +28,7 @@ from backend.app.api.v1.deps import (
     get_stream_user,
     set_session_cookie,
     to_public_user,
+    upsert_connect_user,
 )
 from backend.app.config import settings
 from backend.app.db.models import (
@@ -354,12 +359,125 @@ async def _mint_recovery_code(session: AsyncSession, user_id: int) -> str:
     return raw_code
 
 
+def _sign_oidc_state(next_path: str = "/") -> str:
+    ts = str(int(time.time()))
+    nonce = secrets.token_urlsafe(12)
+    safe_next = next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
+    payload = f"{ts}.{nonce}.{safe_next}"
+    sig = hmac.new(settings.session_secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    return f"{payload}.{sig}"
+
+
+def _verify_oidc_state(state: str, max_age_sec: int = 600) -> str | None:
+    parts = state.split(".", 3)
+    if len(parts) != 4:
+        return None
+    ts_s, nonce, next_path, sig = parts
+    try:
+        ts = int(ts_s)
+    except ValueError:
+        return None
+    if abs(int(time.time()) - ts) > max_age_sec:
+        return None
+    payload = f"{ts_s}.{nonce}.{next_path}"
+    expected = hmac.new(settings.session_secret.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:24]
+    if not hmac.compare_digest(sig, expected):
+        return None
+    return next_path if next_path.startswith("/") and not next_path.startswith("//") else "/"
+
+
 @router.get("/auth/config")
 async def auth_config() -> dict[str, Any]:
+    oidc_enabled = bool(settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret)
     return {
         "demo_role_switch_enabled": settings.enable_demo_role_switch,
         "cookie_auth": True,
+        "oidc_enabled": oidc_enabled,
+        "oidc_client_id": settings.oidc_client_id,
+        "oidc_issuer": settings.oidc_issuer,
+        "oidc_login_url": "/api/v1/auth/oidc/login",
     }
+
+
+@router.get("/auth/oidc/login")
+async def oidc_login(request: Request, next: str = "/") -> RedirectResponse:
+    if not (settings.oidc_issuer and settings.oidc_client_id and settings.oidc_client_secret):
+        raise HTTPException(status_code=503, detail="Annealing Connect OIDC is not configured")
+    state = _sign_oidc_state(next)
+    params = urlencode(
+        {
+            "response_type": "code",
+            "client_id": settings.oidc_client_id,
+            "redirect_uri": settings.oidc_redirect_uri,
+            "scope": settings.oidc_scopes,
+            "state": state,
+        }
+    )
+    issuer = settings.oidc_issuer.rstrip("/")
+    return RedirectResponse(url=f"{issuer}/oauth2/authorize?{params}", status_code=302)
+
+
+@router.get("/auth/oidc/callback")
+async def oidc_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    session: AsyncSession = Depends(get_session),
+) -> RedirectResponse:
+    if error:
+        return RedirectResponse(url=f"/?oidc_error={error}", status_code=302)
+    if not code or not state:
+        return RedirectResponse(url="/?oidc_error=missing_code_or_state", status_code=302)
+    next_path = _verify_oidc_state(state)
+    if next_path is None:
+        return RedirectResponse(url="/?oidc_error=invalid_state", status_code=302)
+
+    issuer = settings.oidc_issuer.rstrip("/")
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            tok_resp = await client.post(
+                f"{issuer}/oauth2/token",
+                auth=(settings.oidc_client_id, settings.oidc_client_secret),
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": settings.oidc_redirect_uri,
+                },
+            )
+            if tok_resp.status_code != 200:
+                return RedirectResponse(url="/?oidc_error=token_exchange_failed", status_code=302)
+            tok_data = tok_resp.json()
+            access_token = tok_data.get("access_token")
+            if not access_token:
+                return RedirectResponse(url="/?oidc_error=no_access_token", status_code=302)
+
+            ui_resp = await client.get(
+                f"{issuer}/oauth2/userinfo",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            if ui_resp.status_code != 200:
+                return RedirectResponse(url="/?oidc_error=userinfo_failed", status_code=302)
+            ui = ui_resp.json()
+    except Exception:
+        return RedirectResponse(url="/?oidc_error=oidc_network_error", status_code=302)
+
+    sub = str(ui.get("sub") or "")
+    if not sub:
+        return RedirectResponse(url="/?oidc_error=missing_sub", status_code=302)
+
+    user = await upsert_connect_user(
+        session,
+        sub=sub,
+        username=ui.get("preferred_username") or ui.get("github_login") or ui.get("username"),
+        display_name=ui.get("name") or ui.get("preferred_username") or ui.get("github_login"),
+        email=ui.get("email"),
+    )
+    sep = "&" if "?" in next_path else "?"
+    redir = RedirectResponse(url=f"{next_path}{sep}oidc=ok", status_code=302)
+    await _create_web_session(session, user.id, redir)
+    await session.commit()
+    return redir
 
 
 @router.post("/auth/register")
@@ -952,10 +1070,26 @@ async def _run_verification_job(submission_id: int) -> None:
         await session.commit()
 
         user = await session.get(User, sub.user_id)
-        verdict_bytes = json.dumps(sub.verdict_json).encode("utf-8")
         script_path = Path(sub.script_uri)
         track = SubmissionTrack(sub.track)
         try:
+            # Plan C inline_script support: if public_predictions was omitted, run script on public split first
+            verdict_obj = sub.verdict_json if isinstance(sub.verdict_json, dict) else {}
+            if not verdict_obj.get("items") and script_path.exists():
+                sb = RestrictedSubprocessSandbox()
+                pub_res = await asyncio.to_thread(sb.run_reproduce, script_path, settings.dataset_dir / "public", 45)
+                if not pub_res.success or not pub_res.verdict_data:
+                    sub.status = "FAILED"
+                    sub.eval_state = "ZEROED"
+                    sub.zero_reason = f"Public sandbox execution failed: {(pub_res.stderr or 'no verdict.json')[:200]}"
+                    await session.commit()
+                    return
+                verdict_obj = pub_res.verdict_data
+                sub.verdict_json = verdict_obj
+                sub.target_ids_json = [str(it.get("target_id")) for it in verdict_obj.get("items", [])]
+                await session.commit()
+
+            verdict_bytes = json.dumps(verdict_obj).encode("utf-8")
             expected_ids = None
             if track == SubmissionTrack.GATE_A:
                 cat_df = pd.read_parquet(settings.dataset_dir / "public" / "toi_catalog_batch_01.parquet")
@@ -1076,25 +1210,303 @@ async def _run_verification_job(submission_id: int) -> None:
         await session.commit()
 
 
+_LIGHT_TRACK_ALIASES = {
+    "gate_a": "gate_a",
+    "xinglong-exoplanet-triage": "gate_a",
+    "gaia-bh-triage": "gate_a",
+    "astro-triage-bench-v2": "gate_a",
+    "gate_b": "gate_b",
+}
+
+
+async def _handle_plan_c_json_submission(
+    request: Request,
+    user: User,
+    session: AsyncSession,
+) -> JSONResponse:
+    raw_body = await request.body()
+    if len(raw_body) > settings.light_submit_max_bytes:
+        raise HTTPException(status_code=413, detail="Plan C submission exceeds 1 MB hard limit")
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Submission body must be a JSON object")
+
+    competition = str(payload.get("competition") or "astro-triage-bench-v2").strip()[:64]
+    raw_track = str(payload.get("track") or "xinglong-exoplanet-triage").strip()
+    internal_track = _LIGHT_TRACK_ALIASES.get(raw_track)
+    if internal_track is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported track '{raw_track}'. Allowed: {sorted(_LIGHT_TRACK_ALIASES.keys())}",
+        )
+    if internal_track == "gate_b" and not user.gate_a_certified:
+        raise HTTPException(status_code=403, detail="Pass Gate A certification first")
+
+    mode = str(payload.get("mode") or "inline_script").strip()
+    if mode not in {"inline_script", "github_ref"}:
+        raise HTTPException(status_code=400, detail="Unsupported mode; expected inline_script or github_ref")
+
+    agent_meta = payload.get("agent_metadata") if isinstance(payload.get("agent_metadata"), dict) else {}
+    model_name = str(agent_meta.get("model") or payload.get("model_name") or "").strip() or None
+    agent_harness = str(agent_meta.get("framework") or payload.get("agent_harness") or "").strip() or None
+    model_provider = str(agent_meta.get("provider") or payload.get("model_provider") or "").strip() or None
+
+    task = await session.scalar(select(Task).where(Task.slug == "gaia-toi-vetting-v1"))
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if mode == "github_ref":
+        repo = str(payload.get("repo") or "").strip()
+        commit_sha = str(payload.get("commit_sha") or "").strip()
+        entrypoint = str(payload.get("entrypoint") or "predict.py").strip()
+        if not repo or "/" not in repo or len(commit_sha) < 7:
+            raise HTTPException(status_code=400, detail="github_ref requires valid repo ('owner/repo') and commit_sha")
+        content_sha = hashlib.sha256(f"{raw_track}\ngithub_ref:{repo}@{commit_sha}:{entrypoint}".encode("utf-8")).hexdigest()
+        sub = Submission(
+            task_id=task.id,
+            batch_id=1,
+            user_id=user.id,
+            track=internal_track,
+            submission_type="PRIMARY",
+            model_name=model_name,
+            agent_harness=agent_harness,
+            model_provider=model_provider,
+            target_ids_json=[],
+            verdict_json={"github_ref": {"repo": repo, "commit_sha": commit_sha, "entrypoint": entrypoint}},
+            script_uri=f"github://{repo}@{commit_sha}/{entrypoint}",
+            stake_amount=0.0,
+            status="QUEUED",
+            eval_state="QUEUED",
+            counts_toward_quota=True,
+            trust_tier="GitHub-Ref-Queued",
+            content_sha256=content_sha,
+            competition=competition,
+            submission_mode="github_ref",
+            public_reward=0.0,
+        )
+        session.add(sub)
+        await session.commit()
+        await session.refresh(sub)
+        return JSONResponse(
+            status_code=202,
+            content={
+                "submission_id": sub.id,
+                "status": "queued",
+                "eval_state": sub.eval_state,
+                "competition": competition,
+                "track": raw_track,
+                "mode": "github_ref",
+                "content_sha256": content_sha,
+                "deduplicated": False,
+                "poll_url": f"/api/v1/submissions/{sub.id}",
+            },
+        )
+
+    # Track 1: inline_script (<= 512 KB script + optional <= 512 KB public_predictions)
+    script_content = payload.get("script_content")
+    if not isinstance(script_content, str) or not script_content.strip():
+        raise HTTPException(status_code=400, detail="script_content (UTF-8 Python source) is required")
+    script_bytes = script_content.encode("utf-8")
+    if len(script_bytes) > 512 * 1024:
+        raise HTTPException(status_code=413, detail="script_content exceeds 512 KB limit")
+
+    public_preds = payload.get("public_predictions")
+    verdict_obj: dict[str, Any] = {}
+    if public_preds is not None:
+        if not isinstance(public_preds, dict):
+            raise HTTPException(status_code=400, detail="public_predictions must be a JSON object")
+        if len(json.dumps(public_preds).encode("utf-8")) > 512 * 1024:
+            raise HTTPException(status_code=413, detail="public_predictions exceeds 512 KB limit")
+        verdict_obj = public_preds
+
+    content_sha = hashlib.sha256(f"{raw_track}\n{script_content}".encode("utf-8")).hexdigest()
+
+    # Content-addressed deduplication: reuse prior scored submission for identical track + script
+    existing = await session.scalar(
+        select(Submission)
+        .where(
+            Submission.content_sha256 == content_sha,
+            Submission.status.in_(["VERIFIED", "FAILED", "CHALLENGE_WINDOW", "CROSS_CONFIRMED"]),
+        )
+        .order_by(desc(Submission.created_at))
+        .limit(1)
+    )
+    if existing is not None:
+        prev_run = await session.scalar(
+            select(VerificationRun)
+            .where(VerificationRun.submission_id == existing.id)
+            .order_by(desc(VerificationRun.created_at))
+            .limit(1)
+        )
+        if existing.user_id == user.id:
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "submission_id": existing.id,
+                    "status": existing.status.lower(),
+                    "eval_state": existing.eval_state,
+                    "competition": competition,
+                    "track": raw_track,
+                    "content_sha256": content_sha,
+                    "deduplicated": True,
+                    "public_reward": existing.public_reward,
+                    "poll_url": f"/api/v1/submissions/{existing.id}",
+                },
+            )
+        # Different user submitting identical script: record deduplicated submission reusing cached score
+        dup_sub = Submission(
+            task_id=task.id,
+            batch_id=1,
+            user_id=user.id,
+            track=internal_track,
+            submission_type="PRIMARY",
+            model_name=model_name or existing.model_name,
+            agent_harness=agent_harness or existing.agent_harness,
+            model_provider=model_provider or existing.model_provider,
+            target_ids_json=existing.target_ids_json,
+            verdict_json=existing.verdict_json,
+            script_uri=existing.script_uri,
+            stake_amount=0.0,
+            status=existing.status,
+            eval_state=existing.eval_state,
+            zero_reason=existing.zero_reason,
+            counts_toward_quota=True,
+            trust_tier="PlanC-Dedup-Cached",
+            content_sha256=content_sha,
+            competition=competition,
+            submission_mode="inline_script",
+            public_reward=existing.public_reward,
+        )
+        session.add(dup_sub)
+        await session.flush()
+        if prev_run is not None:
+            session.add(
+                VerificationRun(
+                    submission_id=dup_sub.id,
+                    sandbox_mode=f"{prev_run.sandbox_mode}:dedup",
+                    l0_passed=prev_run.l0_passed,
+                    l1_score=prev_run.l1_score,
+                    l2_flags=prev_run.l2_flags,
+                    reward_json=prev_run.reward_json,
+                    atif_log_uri=prev_run.atif_log_uri,
+                    duration_sec=0.0,
+                )
+            )
+        if existing.status == "VERIFIED" and internal_track == "gate_a":
+            user.gate_a_certified = True
+            user.public_score += round(100.0 * float(existing.public_reward), 1)
+        await session.commit()
+        await session.refresh(dup_sub)
+        return JSONResponse(
+            status_code=202,
+            content={
+                "submission_id": dup_sub.id,
+                "status": dup_sub.status.lower(),
+                "eval_state": dup_sub.eval_state,
+                "competition": competition,
+                "track": raw_track,
+                "content_sha256": content_sha,
+                "deduplicated": True,
+                "public_reward": dup_sub.public_reward,
+                "poll_url": f"/api/v1/submissions/{dup_sub.id}",
+            },
+        )
+
+    script_filename = Path(str(payload.get("script_filename") or "predict.py")).name
+    if not script_filename.endswith(".py"):
+        script_filename = "predict.py"
+    script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_{script_filename}"
+    saved_script = _store.save_bytes(script_rel, script_bytes)
+
+    telemetry = resolve_telemetry(
+        request=request,
+        explicit_model=model_name,
+        explicit_harness=agent_harness,
+        explicit_provider=model_provider,
+        verdict_obj=verdict_obj if verdict_obj else None,
+        script_text=script_content,
+        trace_summary={"trace_sha256": agent_meta.get("trace_sha256")} if agent_meta.get("trace_sha256") else None,
+        eval_mode="gate_a_sandbox",
+    )
+
+    sub = Submission(
+        task_id=task.id,
+        batch_id=1,
+        user_id=user.id,
+        track=internal_track,
+        submission_type="PRIMARY",
+        model_name=telemetry["model_name"],
+        agent_harness=telemetry["agent_harness"],
+        model_provider=telemetry["model_provider"],
+        target_ids_json=[str(it.get("target_id")) for it in verdict_obj.get("items", [])] if verdict_obj else [],
+        verdict_json=verdict_obj,
+        script_uri=str(saved_script),
+        stake_amount=0.0,
+        status="QUEUED",
+        eval_state="QUEUED",
+        counts_toward_quota=True,
+        trust_tier=telemetry["trust_tier"],
+        trace_attestation_json=telemetry["trace_attestation"],
+        content_sha256=content_sha,
+        competition=competition,
+        submission_mode="inline_script",
+        public_reward=0.0,
+    )
+    session.add(sub)
+    await session.commit()
+    await session.refresh(sub)
+
+    queue = request.app.state.task_queue
+    await queue.enqueue(lambda sid=sub.id: _run_verification_job(sid))
+
+    stream_tok = create_stream_token(user.id, sub.id, ttl_sec=120)
+    return JSONResponse(
+        status_code=202,
+        content={
+            "submission_id": sub.id,
+            "status": "queued",
+            "eval_state": sub.eval_state,
+            "trust_tier": sub.trust_tier,
+            "competition": competition,
+            "track": raw_track,
+            "content_sha256": content_sha,
+            "deduplicated": False,
+            "poll_url": f"/api/v1/submissions/{sub.id}",
+            "stream_token": stream_tok,
+        },
+    )
+
+
 @router.post("/submissions")
 async def create_submission(
     request: Request,
-    track: str = Form(...),
-    batch_id: int = Form(1),
-    submission_type: str = Form("PRIMARY"),
-    model_name: str | None = Form(None),
-    agent_harness: str | None = Form(None),
-    model_provider: str | None = Form(None),
-    trace_summary: str | None = Form(None),
-    verdict_file: UploadFile = File(...),
-    script_file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
-) -> dict[str, Any]:
+) -> Any:
+    ctype = (request.headers.get("content-type") or "").lower()
+    if "application/json" in ctype:
+        return await _handle_plan_c_json_submission(request, user, session)
+
+    form = await request.form()
+    track = str(form.get("track") or "")
+    batch_id = int(form.get("batch_id") or 1)
+    submission_type = str(form.get("submission_type") or "PRIMARY")
+    model_name = str(form.get("model_name")).strip() if form.get("model_name") else None
+    agent_harness = str(form.get("agent_harness")).strip() if form.get("agent_harness") else None
+    model_provider = str(form.get("model_provider")).strip() if form.get("model_provider") else None
+    trace_summary = str(form.get("trace_summary")) if form.get("trace_summary") else None
+    verdict_file = form.get("verdict_file")
+    script_file = form.get("script_file")
+
     if track not in {"gate_a", "gate_b"}:
         raise HTTPException(status_code=400, detail="Invalid track")
     if track == "gate_b" and not user.gate_a_certified:
         raise HTTPException(status_code=403, detail="Pass Gate A certification first")
+    if verdict_file is None or script_file is None or not hasattr(verdict_file, "read") or not hasattr(script_file, "read"):
+        raise HTTPException(status_code=400, detail="Multipart submission requires verdict_file and script_file")
 
     verdict_bytes = await verdict_file.read()
     script_bytes = await script_file.read()
@@ -1128,6 +1540,7 @@ async def create_submission(
 
     script_rel = f"submissions/{user.id}_{secrets.token_hex(6)}_reproduce.py"
     saved_script = _store.save_bytes(script_rel, script_bytes)
+    content_sha = hashlib.sha256(f"{track}\n{script_bytes.decode('utf-8', errors='replace')}".encode("utf-8")).hexdigest()
 
     telemetry = resolve_telemetry(
         request=request,
@@ -1161,6 +1574,9 @@ async def create_submission(
         counts_toward_quota=True,
         trust_tier=telemetry["trust_tier"],
         trace_attestation_json=telemetry["trace_attestation"],
+        content_sha256=content_sha,
+        competition="gaia-toi-vetting-v1",
+        submission_mode="multipart",
         public_reward=0.0,
     )
     session.add(sub)
@@ -1177,6 +1593,7 @@ async def create_submission(
         "eval_state": sub.eval_state,
         "trust_tier": sub.trust_tier,
         "track": sub.track,
+        "content_sha256": content_sha,
         "stream_token": stream_tok,
     }
 
@@ -1211,9 +1628,14 @@ async def get_submission(submission_id: int, session: AsyncSession = Depends(get
         "id": sub.id,
         "user_id": sub.user_id,
         "track": sub.track,
+        "competition": sub.competition,
+        "submission_mode": sub.submission_mode,
+        "content_sha256": sub.content_sha256,
         "submission_type": sub.submission_type,
         "target_ids": sub.target_ids_json,
         "status": sub.status,
+        "eval_state": sub.eval_state,
+        "zero_reason": sub.zero_reason,
         "public_reward": sub.public_reward,
         "verdict_json": sub.verdict_json,
         "verification": {

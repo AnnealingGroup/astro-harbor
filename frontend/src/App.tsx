@@ -39,6 +39,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [apiKey, setApiKey] = useState<string>("");
   const [demoSwitchEnabled, setDemoSwitchEnabled] = useState<boolean>(false);
+  const [oidcEnabled, setOidcEnabled] = useState<boolean>(true);
+  const [oidcLoginUrl, setOidcLoginUrl] = useState<string>("/api/v1/auth/oidc/login");
   const [funnel, setFunnel] = useState<FunnelOverview | null>(null);
   const [workbenchToi, setWorkbenchToi] = useState<string>("TOI-3793.01");
 
@@ -104,8 +106,16 @@ export const App: React.FC = () => {
         const cfg = await api.getAuthConfig();
         allowDemo = Boolean(cfg.demo_role_switch_enabled);
         setDemoSwitchEnabled(allowDemo);
+        if (typeof cfg.oidc_enabled === "boolean") setOidcEnabled(cfg.oidc_enabled);
+        if (cfg.oidc_login_url) setOidcLoginUrl(cfg.oidc_login_url);
       } catch {
         setDemoSwitchEnabled(false);
+      }
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has("oidc") || params.has("oidc_error")) {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        }
       }
       try {
         const me = await api.getMe();
@@ -283,6 +293,8 @@ export const App: React.FC = () => {
               funnel={funnel}
               user={user}
               dark={dark}
+              oidcEnabled={oidcEnabled}
+              oidcLoginUrl={oidcLoginUrl}
               onOpenWorkbench={(toiId) => {
                 if (toiId) setWorkbenchToi(toiId);
                 setTab("workbench");
@@ -333,6 +345,8 @@ export const App: React.FC = () => {
         user={user}
         apiKey={apiKey}
         demoSwitchEnabled={demoSwitchEnabled}
+        oidcEnabled={oidcEnabled}
+        oidcLoginUrl={oidcLoginUrl}
         onClose={() => setAccountModalOpen(false)}
         onAuthSuccess={applySession}
         onLogout={logoutSession}

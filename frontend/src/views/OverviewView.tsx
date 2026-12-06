@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, FunnelOverview, PublicUser, ToiDossier, ToiSummary } from "../api/client";
 import { GaiaRvPhaseChart, TessLightcurveChart } from "../components/charts/AstroCharts";
-import { IconBolt, IconCompass, IconPlay, IconTelescope, IconTrophy } from "../components/icons/Icons";
+import { IconBolt, IconCheck, IconCompass, IconCopy, IconPlay, IconShieldCheck, IconTelescope, IconTrophy } from "../components/icons/Icons";
 import { OrbitalTransitCanvas } from "../components/space/OrbitalTransitCanvas";
 import { SkyMapCanvas } from "../components/space/SkyMapCanvas";
 import { StatusPill } from "../components/ui/Controls";
@@ -36,18 +36,38 @@ const HERO_PRESETS = [
   },
 ];
 
+const STARTER_PROMPT_TEMPLATE = `我正在参加退火科技 AstroHarbor 天文科学验证赛（astro-triage-bench v2.0 双赛道：Track A 兴隆系外行星巡天分诊 / Track B Gaia DR4 休眠黑洞侦察）。
+请你帮我完成以下端到端开发与本地预检：
+1. 下载公开开发集与题目说明（https://astro.deltae.tech/api/v1/tasks/gaia-toi-vetting-v1/starter-kit），仔细阅读物理约束、两阶段自适应机时预算与防作弊规则。
+2. 编写纯标准库 / 指定依赖的单一预测脚本 \`predict.py\`（体积 < 1MB，禁止外网请求与硬编码查表）。
+3. 在公开开发集上跑通本地 Gate A 预检并迭代优化指标（precision@k、观测可行性与物理自洽分）。
+4. 完成后输出 \`predict.py\` 及本地自测摘要，我将通过 connect.annealing.cn 登录 https://astro.deltae.tech 提交盲测并上榜。`;
+
 export const OverviewView: React.FC<{
   funnel: FunnelOverview | null;
   user: PublicUser | null;
   dark: boolean;
+  oidcEnabled?: boolean;
+  oidcLoginUrl?: string;
   onOpenWorkbench: (toiId?: string) => void;
   onOpenSkillModal: () => void;
   onOpenGateASubmit: () => void;
-}> = ({ funnel, dark, onOpenWorkbench, onOpenSkillModal, onOpenGateASubmit }) => {
+}> = ({ funnel, user, dark, oidcEnabled = true, oidcLoginUrl = "/api/v1/auth/oidc/login", onOpenWorkbench, onOpenSkillModal, onOpenGateASubmit }) => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [heroPresetIdx, setHeroPresetIdx] = useState(0);
   const [demoDossier, setDemoDossier] = useState<ToiDossier | null>(null);
   const [targets, setTargets] = useState<ToiSummary[]>([]);
+  const [promptCopied, setPromptCopied] = useState(false);
+
+  const handleCopyStarterPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(STARTER_PROMPT_TEMPLATE);
+      setPromptCopied(true);
+      setTimeout(() => setPromptCopied(false), 2200);
+    } catch {
+      // ignore clipboard fallback
+    }
+  };
 
   useEffect(() => {
     api.getDossier("TOI-3793.01").then(setDemoDossier).catch(() => {});
@@ -182,6 +202,65 @@ export const OverviewView: React.FC<{
             ))}
           </div>
         </div>
+      </section>
+
+      {/* One-Click Starter Prompt Card (Plan C Fast Onboarding) */}
+      <section className="surface-card p-5 sm:p-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{ backgroundColor: "var(--info-soft)", color: "var(--info)" }}
+              >
+                <IconBolt size={12} />
+                开赛 3 步 · 一键复制 Prompt
+              </span>
+              <span className="text-xs font-medium" style={{ color: "var(--ink-secondary)" }}>
+                astro-triage-bench v2.0 Hard 双赛道 · 轻量纯脚本直交（&le; 1 MB）
+              </span>
+            </div>
+            <h2 className="text-base font-semibold" style={{ color: "var(--ink-primary)" }}>
+              未登录也能立刻开跑：把开赛 Prompt 贴进 Claude Code / Cursor / Codex，生成 predict.py 后直接盲测上榜
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyStarterPrompt}
+              className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              {promptCopied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+              <span>{promptCopied ? "已复制开赛 Prompt" : "一键复制开赛 Prompt"}</span>
+            </button>
+            {!user && oidcEnabled && (
+              <a
+                href={oidcLoginUrl}
+                className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
+                style={{ backgroundColor: "var(--info-soft)", color: "var(--info)" }}
+              >
+                <IconShieldCheck size={14} />
+                <span>使用 Annealing Connect 登录</span>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onOpenGateASubmit}
+              className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
+              style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+            >
+              <IconTrophy size={14} />
+              <span>提交 predict.py</span>
+            </button>
+          </div>
+        </div>
+        <pre
+          className="surface-panel font-mono-code mt-3.5 whitespace-pre-wrap break-words p-3.5 text-[11.5px] leading-relaxed"
+          style={{ color: "var(--ink-secondary)" }}
+        >
+          {STARTER_PROMPT_TEMPLATE}
+        </pre>
       </section>
 
       {/* Interactive All-Sky RA/Dec Starfield Projection */}

@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     cors_origins: str = "http://127.0.0.1:5173,http://localhost:5173,https://astro.deltae.tech"
     rate_limit_enabled: bool = True
     max_upload_bytes: int = 10 * 1024 * 1024
+    light_submit_max_bytes: int = 1024 * 1024  # 1 MB hard cap for Plan C inline script submissions
+
+    # Annealing Connect OIDC configuration
+    oidc_issuer: str = "https://connect.annealing.cn"
+    oidc_client_id: str = "at_app_m6lb-te3gq6hdgnw"
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = "https://astro.deltae.tech/api/v1/auth/oidc/callback"
+    oidc_scopes: str = "openid profile email roles competition:read competition:submit"
 
     @property
     def cors_origins_list(self) -> list[str]:
