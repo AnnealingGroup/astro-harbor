@@ -769,7 +769,7 @@ async def auth_me(user: User = Depends(get_current_user)) -> dict[str, Any]:
 
 @router.post("/auth/prompt-token")
 async def mint_prompt_token(
-    rotate: bool = Query(default=False),
+    rotate: bool = False,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
