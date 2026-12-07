@@ -1,18 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api, FunnelOverview, PublicUser, StreamSubmissionEvent, ToiDossier } from "./api/client";
 import {
-  IconBolt,
   IconBookOpen,
   IconBrandOrbit,
-  IconCheck,
   IconCompass,
-  IconCopy,
   IconCpu,
   IconMoon,
   IconShieldCheck,
   IconSun,
   IconTelescope,
-  IconTrophy,
   IconUser,
   IconWaveform,
 } from "./components/icons/Icons";
@@ -20,44 +16,22 @@ import { StarfieldCanvas } from "./components/space/StarfieldCanvas";
 import { AccountModal } from "./components/ui/AccountModal";
 import { Tooltip } from "./components/ui/Controls";
 import { HelpDrawer } from "./components/ui/HelpDrawer";
+import { StarterPromptCard } from "./components/ui/StarterPromptCard";
 import { SubmissionModal } from "./components/ui/SubmissionModal";
+import { CompetitionTrackId, getUserSubmitAccess } from "./lib/competitionSpec";
 import { AttackArenaView } from "./views/AttackArenaView";
 import { LeaderboardView } from "./views/LeaderboardView";
 import { ModelLeaderboardView } from "./views/ModelLeaderboardView";
 import { ObservatoryView } from "./views/ObservatoryView";
 import { OverviewView } from "./views/OverviewView";
+import { RulesView } from "./views/RulesView";
 import { TechniquesView } from "./views/TechniquesView";
 import { WorkbenchView } from "./views/WorkbenchView";
 
-type ExtraTabId = "none" | "overview" | "workbench" | "attack" | "observatory" | "techniques" | "models";
+type ExtraTabId = "none" | "rules" | "overview" | "workbench" | "attack" | "observatory" | "techniques" | "models";
 
 function promptTokenStorageKey(userId: number): string {
   return `astro_prompt_token_u_${userId}`;
-}
-
-function buildStarterPrompt(origin: string, user: PublicUser | null, token: string): string {
-  const apiBase = `${origin}/api/v1`;
-  const cliTgzUrl = `${origin}/cli/astro-harbor-cli.tgz`;
-  const effectiveToken = user && token ? token : "<YOUR_PERSONAL_TOKEN__请先登录_astro.deltae.tech_自动填入>";
-  const accountHint = user ? `账号：@${user.handle}` : "未登录占位符（请先登录获取个人 Token）";
-
-  return `我正在参加退火科技 AstroHarbor 天文科学验证赛（astro-triage-bench v2.0）。
-请帮我端到端完成开发、本地调试，并通过官方 Node.js CLI 提交 predict.py 盲测登榜（${accountHint}）：
-
-1. 安装官方轻量 Node.js CLI（内置 COI 模块，提交时自动只读采集 Agent Harness、Model 与 Session Trace 轨迹）：
-   npm install -g ${cliTgzUrl}
-
-2. 绑定个人 Token 并验证 COI 遥测（Harness / Model / Trace）：
-   astro login --token "${effectiveToken}" --api-url "${apiBase}"
-   astro detect --remote
-
-3. 拉取公开开发集与题目说明：
-   astro pull --out starter_kit.json
-
-4. 编写纯 Python 单文件预测脚本 \`predict.py\`（体积 <= 512 KB，断网沙箱运行，禁止外网请求与硬编码查表），在公开开发集上迭代优化五分类 F1、假阳性陷阱拦截率与 RV 振幅误差。
-
-5. 使用官方 CLI 提交盲测并等待自动评分登榜（自动附带 COI Harness & Trace 存证）：
-   astro submit predict.py --track xinglong-exoplanet-triage --wait`;
 }
 
 export const App: React.FC = () => {
@@ -79,12 +53,16 @@ export const App: React.FC = () => {
 
   const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
-  const [promptCopied, setPromptCopied] = useState(false);
+  const [selectedTrack, setSelectedTrack] = useState<CompetitionTrackId>("xinglong-exoplanet-triage");
 
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [submitTrack, setSubmitTrack] = useState<"gate_a" | "gate_b">("gate_a");
+  const [submitPlanCTrack, setSubmitPlanCTrack] = useState<CompetitionTrackId>("xinglong-exoplanet-triage");
   const [submitDossier, setSubmitDossier] = useState<ToiDossier | null>(null);
   const [lastSubmitEvt] = useState<StreamSubmissionEvent | null>(null);
+
+  const promptSectionRef = useRef<HTMLDivElement | null>(null);
+  const extraSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -227,34 +205,39 @@ export const App: React.FC = () => {
   }, []);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
-  const starterPrompt = useMemo(
-    () => buildStarterPrompt(origin, user, promptToken),
-    [origin, user, promptToken]
-  );
+  const submitAccess = getUserSubmitAccess(user);
 
-  const handleCopyStarterPrompt = async () => {
-    try {
-      await navigator.clipboard.writeText(starterPrompt);
-      setPromptCopied(true);
-      setTimeout(() => setPromptCopied(false), 2200);
-    } catch {
-      // ignore clipboard fallback
-    }
-  };
-
-  const openSubmitModal = (track: "gate_a" | "gate_b", dossier: ToiDossier | null = null) => {
+  const openSubmitModal = (
+    track: "gate_a" | "gate_b",
+    dossier: ToiDossier | null = null,
+    planCTrack?: CompetitionTrackId
+  ) => {
     setSubmitTrack(track);
     setSubmitDossier(dossier);
+    setSubmitPlanCTrack(planCTrack ?? selectedTrack);
     setSubmitModalOpen(true);
   };
 
+  const openRulesPage = () => {
+    setExtraOpen(true);
+    setExtraTab("rules");
+    requestAnimationFrame(() => {
+      extraSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const jumpToPromptCard = () => {
+    promptSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   const extraNavItems: { id: Exclude<ExtraTabId, "none">; label: string; icon: React.ReactNode }[] = [
+    { id: "rules", label: "赛题规则", icon: <IconBookOpen size={14} /> },
     { id: "workbench", label: "证据工作台", icon: <IconWaveform size={14} /> },
     { id: "overview", label: "赛题星图与示范", icon: <IconCompass size={14} /> },
     { id: "models", label: "模型评测", icon: <IconCpu size={14} /> },
     { id: "attack", label: "猎假擂台", icon: <IconShieldCheck size={14} /> },
     { id: "observatory", label: "兴隆实拍", icon: <IconTelescope size={14} /> },
-    { id: "techniques", label: "规则库", icon: <IconBookOpen size={14} /> },
+    { id: "techniques", label: "排假规则库", icon: <IconBookOpen size={14} /> },
   ];
 
   return (
@@ -299,6 +282,19 @@ export const App: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={openRulesPage}
+                className="interactive-btn hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium sm:inline-flex"
+                style={{
+                  backgroundColor: extraOpen && extraTab === "rules" ? "var(--accent-soft)" : "var(--bg-surface)",
+                  color: extraOpen && extraTab === "rules" ? "var(--accent-strong)" : "var(--ink-secondary)",
+                }}
+              >
+                <IconBookOpen size={13} />
+                <span>赛题规则</span>
+              </button>
+
               {user ? (
                 <button
                   type="button"
@@ -308,6 +304,14 @@ export const App: React.FC = () => {
                 >
                   <IconUser size={13} />
                   <span>{user.display_name.split("（")[0]}</span>
+                  {submitAccess.state === "readonly" && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+                    >
+                      只读
+                    </span>
+                  )}
                   <span className="font-mono-code text-[11px]" style={{ color: "var(--accent-strong)" }}>
                     {user.public_score}
                   </span>
@@ -379,136 +383,62 @@ export const App: React.FC = () => {
             </p>
           </section>
 
-          {/* Pillar 1: One-Click Starter Prompt with Auto-Embedded Personal Token */}
-          <section className="surface-card p-5 sm:p-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                    style={{
-                      backgroundColor: user && promptToken ? "var(--info-soft)" : "var(--warn-soft)",
-                      color: user && promptToken ? "var(--info)" : "var(--warn)",
-                    }}
-                  >
-                    <IconBolt size={12} />
-                    {user
-                      ? tokenLoading
-                        ? "正在签发个人 Token..."
-                        : `已登录 @${user.handle} · 个人 Token 已自动内嵌`
-                      : "未登录 · 登录后自动内嵌个人 Token"}
-                  </span>
-                </div>
-                <h2 className="text-sm font-semibold sm:text-base" style={{ color: "var(--ink-primary)" }}>
-                  {user
-                    ? "一键复制参赛 Prompt（含个人 Token，Agent 复制即用）"
-                    : "请先登录获取个人 Token，或先复制模板 Prompt 本地调试"}
-                </h2>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {user ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleCopyStarterPrompt}
-                      className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-                      style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                    >
-                      {promptCopied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                      <span>{promptCopied ? "已复制（含个人 Token）" : "一键复制参赛 Prompt"}</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={tokenLoading}
-                      onClick={() => void ensurePersonalToken(user, apiKey, true)}
-                      className="interactive-btn rounded-full px-3 py-2 text-xs font-medium"
-                      style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}
-                    >
-                      刷新 Token
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openSubmitModal("gate_a", null)}
-                      className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
-                      style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
-                    >
-                      <IconTrophy size={13} />
-                      <span>提交 predict.py</span>
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {oidcEnabled ? (
-                      <a
-                        href={oidcLoginUrl}
-                        className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                      >
-                        <IconShieldCheck size={14} />
-                        <span>使用 Annealing Connect 登录</span>
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setAccountModalOpen(true)}
-                        className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold"
-                        style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
-                      >
-                        <IconUser size={14} />
-                        <span>登录获取个人 Token</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleCopyStarterPrompt}
-                      className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium"
-                      style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
-                    >
-                      {promptCopied ? <IconCheck size={14} /> : <IconCopy size={14} />}
-                      <span>{promptCopied ? "已复制模板" : "复制模板 Prompt"}</span>
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <pre
-              className="surface-panel font-mono-code mt-3.5 whitespace-pre-wrap break-all p-4 text-[11.5px] leading-relaxed"
-              style={{ color: "var(--ink-secondary)" }}
-            >
-              {starterPrompt}
-            </pre>
-          </section>
+          {/* Pillar 1: Unified One-Click Starter Prompt Card */}
+          <div ref={promptSectionRef}>
+            <StarterPromptCard
+              origin={origin}
+              user={user}
+              promptToken={promptToken}
+              tokenLoading={tokenLoading}
+              oidcEnabled={oidcEnabled}
+              oidcLoginUrl={oidcLoginUrl}
+              selectedTrack={selectedTrack}
+              onSelectTrack={setSelectedTrack}
+              onRotateToken={user ? () => void ensurePersonalToken(user, apiKey, true) : undefined}
+              onOpenSubmit={(track) => openSubmitModal("gate_a", null, track)}
+              onOpenRules={openRulesPage}
+              onOpenAccount={() => setAccountModalOpen(true)}
+            />
+          </div>
 
           {/* Pillar 2: Clean Live Leaderboard */}
-          <LeaderboardView compact onOpenGateASubmit={() => openSubmitModal("gate_a", null)} />
+          <LeaderboardView compact onOpenGateASubmit={() => openSubmitModal("gate_a", null, selectedTrack)} />
 
-          {/* Collapsed Secondary Views & Docs */}
-          <section className="surface-card p-4">
+          {/* Collapsed Secondary Views & Aligned Competition Rules */}
+          <section ref={extraSectionRef} className="surface-card p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => {
                   const next = !extraOpen;
                   setExtraOpen(next);
-                  if (next && extraTab === "none") setExtraTab("workbench");
+                  if (next && extraTab === "none") setExtraTab("rules");
                 }}
                 className="interactive-btn inline-flex items-center gap-2 text-xs font-medium"
                 style={{ color: "var(--ink-secondary)" }}
               >
                 <IconCompass size={14} />
-                <span>{extraOpen ? "收起更多工具与赛题详情" : "展开更多工具（证据工作台 · 赛题星图 · 模型评测 · 规则说明）"}</span>
+                <span>{extraOpen ? "收起更多工具与赛题规则" : "展开赛题规则与更多工具（赛题规则 · 证据工作台 · 赛题星图 · 模型评测）"}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setHelpDrawerOpen(true)}
-                className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
-                style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}
-              >
-                <IconBookOpen size={13} />
-                <span>规则百科</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={openRulesPage}
+                  className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
+                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                >
+                  <IconBookOpen size={13} />
+                  <span>赛题规则页</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHelpDrawerOpen(true)}
+                  className="interactive-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}
+                >
+                  <span>快捷侧栏</span>
+                </button>
+              </div>
             </div>
 
             {extraOpen && (
@@ -534,19 +464,35 @@ export const App: React.FC = () => {
                   })}
                 </nav>
 
+                {extraTab === "rules" && (
+                  <RulesView
+                    origin={origin}
+                    user={user}
+                    selectedTrack={selectedTrack}
+                    onSelectTrack={setSelectedTrack}
+                    onOpenSubmit={(track) => openSubmitModal("gate_a", null, track)}
+                    onJumpToPrompt={jumpToPromptCard}
+                  />
+                )}
                 {extraTab === "overview" && (
                   <OverviewView
                     funnel={funnel}
                     user={user}
                     dark={dark}
+                    origin={origin}
+                    promptToken={promptToken}
+                    tokenLoading={tokenLoading}
+                    selectedTrack={selectedTrack}
+                    onSelectTrack={setSelectedTrack}
                     oidcEnabled={oidcEnabled}
                     oidcLoginUrl={oidcLoginUrl}
                     onOpenWorkbench={(toiId) => {
                       if (toiId) setWorkbenchToi(toiId);
                       setExtraTab("workbench");
                     }}
-                    onOpenSkillModal={() => setHelpDrawerOpen(true)}
-                    onOpenGateASubmit={() => openSubmitModal("gate_a", null)}
+                    onOpenSkillModal={openRulesPage}
+                    onOpenGateASubmit={(track) => openSubmitModal("gate_a", null, track ?? selectedTrack)}
+                    onOpenAccount={() => setAccountModalOpen(true)}
                   />
                 )}
                 {extraTab === "workbench" && (
@@ -604,6 +550,7 @@ export const App: React.FC = () => {
       <SubmissionModal
         open={submitModalOpen}
         initialTrack={submitTrack}
+        initialPlanCTrack={submitPlanCTrack}
         dossier={submitDossier}
         apiKey={apiKey}
         user={user}
@@ -614,7 +561,11 @@ export const App: React.FC = () => {
         }}
       />
 
-      <HelpDrawer open={helpDrawerOpen} onClose={() => setHelpDrawerOpen(false)} />
+      <HelpDrawer
+        open={helpDrawerOpen}
+        onClose={() => setHelpDrawerOpen(false)}
+        onOpenFullRules={openRulesPage}
+      />
     </div>
   );
 };

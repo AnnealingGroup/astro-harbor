@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { api, PublicUser, ToiDossier } from "../../api/client";
+import { CompetitionTrackId, getUserSubmitAccess, SCRIPT_MAX_BYTES } from "../../lib/competitionSpec";
 import { IconShieldCheck, IconTerminal, IconX } from "../icons/Icons";
 import { CodeCopyButton } from "./CodeCopyButton";
 
 interface SubmissionModalProps {
   open: boolean;
   initialTrack: "gate_a" | "gate_b";
+  initialPlanCTrack?: CompetitionTrackId;
   dossier: ToiDossier | null;
   apiKey: string;
   user: PublicUser | null;
@@ -16,6 +18,7 @@ interface SubmissionModalProps {
 export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   open,
   initialTrack,
+  initialPlanCTrack = "xinglong-exoplanet-triage",
   dossier,
   apiKey,
   user,
@@ -24,7 +27,7 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
 }) => {
   const [track, setTrack] = useState<"gate_a" | "gate_b">(initialTrack);
   const [submitTab, setSubmitTab] = useState<"plan_c" | "cli">("plan_c");
-  const [planCTrack, setPlanCTrack] = useState<string>("xinglong-exoplanet-triage");
+  const [planCTrack, setPlanCTrack] = useState<string>(initialPlanCTrack);
   const [scriptText, setScriptText] = useState<string>("");
   const [modelName, setModelName] = useState<string>("");
   const [frameworkName, setFrameworkName] = useState<string>("");
@@ -32,12 +35,15 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   const [errMsg, setErrMsg] = useState<string>("");
   const [subResult, setSubResult] = useState<any>(null);
 
+  const submitAccess = getUserSubmitAccess(user);
+
   useEffect(() => {
     if (open) {
       setTrack(initialTrack);
+      setPlanCTrack(initialPlanCTrack);
       setErrMsg("");
     }
-  }, [open, initialTrack]);
+  }, [open, initialTrack, initialPlanCTrack]);
 
   const handleLoadStarterScript = async () => {
     setBusy(true);
@@ -55,8 +61,8 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 512 * 1024) {
-      setErrMsg("单脚本大小超过 512 KB 上限（方案 C 仅允许纯脚本直交）");
+    if (file.size > SCRIPT_MAX_BYTES) {
+      setErrMsg("单脚本大小超过 512 KB 上限（方案 C 单脚本 <= 512 KB，整包 <= 1 MB）");
       return;
     }
     const text = await file.text();
@@ -68,6 +74,10 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
     e.preventDefault();
     if (!user && !apiKey) {
       onOpenAccount();
+      return;
+    }
+    if (user && !submitAccess.canSubmit) {
+      setErrMsg(submitAccess.detailHint);
       return;
     }
     if (!scriptText.trim()) {
@@ -115,24 +125,29 @@ export const SubmissionModal: React.FC<SubmissionModalProps> = ({
   const origin = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
   const toiId = dossier?.target.toi_id || "TOI-3793.01";
 
-  const installAndLoginCmd = `# 1. 安装 astro CLI（Python >= 3.11）并登录账号
-pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
-astro login --token ${apiKey || "<YOUR_API_KEY>"} --api-url ${origin}/api/v1`;
+  const installAndLoginCmd = `# 1. 安装官方轻量 Node.js CLI（Node >= 18，含 COI 遥测）并绑定 Token
+npm install -g ${origin}/cli/astro-harbor-cli.tgz
+astro login --token "${apiKey || "<YOUR_PERSONAL_TOKEN_OR_CONNECT_PAT>"}" --api-url "${origin}/api/v1"
+astro whoami && astro detect --remote`;
 
   const claimAndVerifyCmd =
     track === "gate_b"
-      ? `# 2. 认领当前候选目标并在本地做 L0 / AST 静态预检
-astro batch claim 1 --track gate_b --toi ${toiId} --out ./work
-astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`
-      : `# 2. 认领 Gate A 盲测批次并在本地做 L0 / AST 静态预检
-astro batch list
-astro batch claim 1 --track gate_a --out ./work
-astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`;
+      ? `# 2. 拉取公开开发集并查看 Gate B 单星卷宗（${toiId}）
+astro pull --out starter_kit.json
+# 单星卷宗：GET ${origin}/api/v1/targets/${toiId}/dossier`
+      : `# 2. 拉取公开开发集并本地验证 predict.py（单脚本 <= 512 KB，断网无外联）
+astro pull --out starter_kit.json
+python3 predict.py --input-dir ./public_data --output-dir ./out`;
 
-  const submitCmd = `# 3. 提交产物（调用的 Model 与 Agent Harness 由服务端自动识别，无需手动填写）
-astro submit --track ${track} --verdict ./work/verdict.json --script ./work/reproduce.py`;
+  const submitCmd =
+    track === "gate_b"
+      ? `# 3. 提交 Gate B 单星（需先通过 Gate A 认证且具备 competition:submit 权限）
+# 详见 ${origin}/api/v1/skill.md（支持 POST /api/v1/batches/1/claim 与 Multipart 提交）`
+      : `# 3. 提交 predict.py 盲测并等待自动评分登榜（自动附带 COI Harness & Trace 存证）
+astro submit predict.py --track ${planCTrack} --wait
+astro leaderboard --limit 15`;
 
-  const agentPrompt = `请读取 ${origin}/api/v1/skill.md 并使用 astro CLI 完成 AstroHarbor ${track === "gate_b" ? `单星 ${toiId} 多源甄别与提交` : "Gate A 通用算法盲测打榜"}。`;
+  const agentPrompt = `请读取 ${origin}/api/v1/skill.md 并使用官方 Node.js astro CLI 完成 AstroHarbor ${track === "gate_b" ? `单星 ${toiId} 多源甄别与提交` : `赛道 ${planCTrack} 盲测算法开发与提交`}。`;
 
   return (
     <div
@@ -182,7 +197,7 @@ astro submit --track ${track} --verdict ./work/verdict.json --script ./work/repr
                 color: submitTab === "plan_c" ? "var(--ink-primary)" : "var(--ink-secondary)",
               }}
             >
-              方案 C · 网页直交 predict.py（&le; 1MB）
+              方案 C · 网页直交 predict.py（&le; 512 KB）
             </button>
             <button
               type="button"
@@ -210,6 +225,14 @@ astro submit --track ${track} --verdict ./work/verdict.json --script ./work/repr
 
         {submitTab === "plan_c" ? (
           <form onSubmit={handlePlanCSubmit} className="space-y-3 text-xs">
+            {user && !submitAccess.canSubmit && (
+              <div
+                className="rounded-xl px-3.5 py-2.5 text-xs font-medium leading-relaxed"
+                style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+              >
+                {submitAccess.detailHint}
+              </div>
+            )}
             <div className="grid gap-2.5 sm:grid-cols-3">
               <label className="block space-y-1">
                 <span style={{ color: "var(--ink-secondary)" }}>参赛赛道</span>
@@ -305,11 +328,15 @@ astro submit --track ${track} --verdict ./work/verdict.json --script ./work/repr
 
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || Boolean(user && !submitAccess.canSubmit)}
               className="interactive-btn w-full rounded-full py-2.5 text-xs font-semibold"
               style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
             >
-              {busy ? "正在提交并沙箱盲测..." : "提交 predict.py 参与盲测上榜"}
+              {busy
+                ? "正在提交并沙箱盲测..."
+                : user && !submitAccess.canSubmit
+                  ? "当前为只读权限（缺少 competition:submit）"
+                  : "提交 predict.py 参与盲测上榜"}
             </button>
           </form>
         ) : (

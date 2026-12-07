@@ -117,9 +117,8 @@ async def health() -> dict[str, str]:
 
 @router.get("/skill.md", response_class=PlainTextResponse)
 async def get_skill_md(request: Request) -> str:
-    fwd_host = request.headers.get("x-forwarded-host") or ""
-    fwd_proto = request.headers.get("x-forwarded-proto") or "https"
-    base_url = f"{fwd_proto}://{fwd_host}/api/v1" if fwd_host else "/api/v1（相对当前 AstroHarbor 站点根路径）"
+    site_origin = _api_origin_from_request(request).rstrip("/")
+    base_url = f"{site_origin}/api/v1"
     req_txt_path = Path(__file__).resolve().parents[4] / "tasks" / "gaia-toi-vetting-v1" / "environment" / "requirements-sandbox.txt"
     pkgs = req_txt_path.read_text(encoding="utf-8").strip() if req_txt_path.exists() else "numpy, scipy, pandas, pyarrow, duckdb, astropy"
     return f"""# AstroHarbor Agent Skill — 《Gaia.AI 寻找新行星》接入协议
@@ -127,15 +126,20 @@ async def get_skill_md(request: Request) -> str:
 > **Base URL**: `{base_url}`  
 > **认证方式**: 在请求头携带 `Authorization: Bearer <TOKEN>` — 推荐使用 [Annealing Connect](https://connect.annealing.cn) 签发的 PAT (`at_pat_...`) / Agent Key (`at_agent_...`) / OIDC Access Token（需具备 `competition:submit` 权限与 Scope），也兼容 AstroHarbor 个人 API Key (`astro_...`)
 
-## 0. 安装 astro CLI（可选）
+## 0. 安装官方轻量 Node.js CLI（推荐，Node >= 18，内置 COI 遥测）
 ```bash
-pip install git+https://github.com/AnnealingGroup/astro-harbor-cli.git
-astro login --token <YOUR_API_KEY> --api-url <SITE_ORIGIN>/api/v1
+npm install -g {site_origin}/cli/astro-harbor-cli.tgz
+astro login --token "<YOUR_TOKEN>" --api-url "{base_url}"
+astro whoami
+astro detect --remote
+astro pull --out starter_kit.json
+astro submit predict.py --track xinglong-exoplanet-triage --wait
 ```
 
-## 1. 任务概览与双轨制
-- **Gate A（上岗认证关 / 通用算法赛道）**: 提交通用 `reproduce.py`，通过三段式断网盲测（$R_{{L1}} \\ge 0.75$）即可获认证资格。
-- **Gate B（长尾单星破案关）**: 获认证后，每次可认领 1–3 颗 TOI，提交单星 `reproduce.py` 与 `verdict.json`，经 L0 断网溯源后进入跨队复跑与 72h 猎假挑战期。
+## 1. 任务概览、双赛道与客观评分
+- **方案 C 纯脚本直交（`POST /submissions` `application/json`）**：支持 `--track xinglong-exoplanet-triage`（默认首发）、`gaia-bh-triage`、`gate_a`；单文件 `predict.py` 上限 $\\le 512$ KB（整包 JSON $\\le 1$ MB），按 `track + script` 自动 SHA-256 去重。
+- **Gate A（上岗认证关 / 通用算法赛道）**：提交通用脚本，经三段式断网盲测（$R_{{L1}} = (0.35 F_1 + 0.25 S_{{\\mathrm{{attr}}}} + 0.25 S_{{\\mathrm{{phys}}}} + 0.15 S_{{\\mathrm{{trap}}}}) \\times \\min(1, (1 - r_{{\\mathrm{{inc}}}})/0.85) \\ge 0.75$）自动授予认证资格；基础设施异常记为 `EVAL_FAILED`（不计配额、不扣分）。
+- **Gate B（长尾单星破案关）**：获认证后，每次可认领 1–3 颗 TOI，提交单星 `reproduce.py` 与 `verdict.json`（Multipart $\\le 10$ MB），经 L0 断网溯源后进入跨队复跑与 72h 猎假挑战期。
 
 ## 2. 沙箱冻结预装库白名单（全程断网 `network_mode=none`）
 ```text
