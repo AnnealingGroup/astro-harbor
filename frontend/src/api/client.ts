@@ -1377,5 +1377,334 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+
+  // ---- Managed Private Assets: Official Tasks, Private Eval Pipeline, Legal/Privacy ----
+  adminListOfficialTasks: (adminKey?: string) =>
+    reqAdminJson<AdminOfficialTaskListResponse>("/admin/official-tasks", adminKey),
+
+  adminGetOfficialTask: (adminKey: string | undefined, slug: string, limit = 30) =>
+    reqAdminJson<AdminOfficialTaskDetailResponse>(
+      `/admin/official-tasks/${encodeURIComponent(slug)}?limit=${limit}`,
+      adminKey
+    ),
+
+  adminCreateOfficialTaskRelease: (
+    adminKey: string | undefined,
+    slug: string,
+    payload: {
+      version: string;
+      reason: string;
+      actor?: string;
+      release_notes?: string;
+      publish?: boolean;
+      title?: string;
+      summary?: string;
+      budget_hours?: number;
+      top_k?: number;
+      weights?: Record<string, number>;
+      private_instruction_md?: string;
+      private_task_toml?: string;
+      eval_overrides?: Record<string, unknown>;
+    }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      idempotent: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>(`/admin/official-tasks/${encodeURIComponent(slug)}/releases`, adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminUploadOfficialTaskBundle: async (
+    adminKey: string | undefined,
+    slug: string,
+    version: string,
+    file: File,
+    reason: string,
+    actor?: string
+  ) => {
+    const form = new FormData();
+    form.append("bundle_file", file);
+    form.append("reason", reason);
+    if (actor?.trim()) form.append("actor", actor.trim());
+    const headers: Record<string, string> = {};
+    if (adminKey) headers["X-Admin-Key"] = adminKey;
+    const res = await fetch(
+      `${API_BASE}/admin/official-tasks/${encodeURIComponent(slug)}/releases/${encodeURIComponent(version)}/bundle`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers,
+        body: form,
+      }
+    );
+    if (!res.ok) {
+      throw new ApiError(res.status, await res.text());
+    }
+    return (await res.json()) as {
+      ok: boolean;
+      slug: string;
+      version: string;
+      artifact_sha256: string;
+      size_bytes: number;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    };
+  },
+
+  adminPublishOfficialTaskRelease: (
+    adminKey: string | undefined,
+    slug: string,
+    version: string,
+    payload: { reason: string; actor?: string }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>(
+      `/admin/official-tasks/${encodeURIComponent(slug)}/releases/${encodeURIComponent(version)}/publish`,
+      adminKey,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  adminRollbackOfficialTask: (
+    adminKey: string | undefined,
+    slug: string,
+    payload: { reason: string; target_version?: string; actor?: string }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>(`/admin/official-tasks/${encodeURIComponent(slug)}/rollback`, adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminGetPipelineStatus: (adminKey?: string) =>
+    reqAdminJson<AdminPipelineStatusResponse>("/admin/pipeline/status", adminKey),
+
+  adminListPipelineReleases: (adminKey?: string, limit = 30) =>
+    reqAdminJson<AdminPipelineReleasesResponse>(`/admin/pipeline/releases?limit=${limit}`, adminKey),
+
+  adminCreatePipelineRelease: (
+    adminKey: string | undefined,
+    payload: {
+      version: string;
+      reason: string;
+      actor?: string;
+      git_ref?: string;
+      rubrics_version?: string;
+      release_notes?: string;
+      publish?: boolean;
+      apply_runtime_sync?: boolean;
+      sync_forgejo?: boolean;
+    }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      idempotent: boolean;
+      release: ManagedAssetReleaseItem;
+      runtime_sync?: Record<string, unknown> | null;
+      actor: string;
+      audit_id: number;
+    }>("/admin/pipeline/releases", adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminPublishPipelineRelease: (
+    adminKey: string | undefined,
+    version: string,
+    payload: { reason: string; actor?: string; apply_runtime_sync?: boolean; sync_forgejo?: boolean }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      runtime_sync?: Record<string, unknown> | null;
+      actor: string;
+      audit_id: number;
+    }>(`/admin/pipeline/releases/${encodeURIComponent(version)}/publish`, adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminRollbackPipeline: (
+    adminKey: string | undefined,
+    payload: {
+      reason: string;
+      target_version?: string;
+      actor?: string;
+      apply_runtime_sync?: boolean;
+      sync_forgejo?: boolean;
+    }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      runtime_sync?: Record<string, unknown> | null;
+      actor: string;
+      audit_id: number;
+    }>("/admin/pipeline/rollback", adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminListLegalReleases: (adminKey?: string, limit = 30) =>
+    reqAdminJson<AdminLegalReleasesResponse>(`/admin/legal/releases?limit=${limit}`, adminKey),
+
+  adminCreateLegalRelease: (
+    adminKey: string | undefined,
+    payload: {
+      version: string;
+      reason: string;
+      actor?: string;
+      agreement_version?: string;
+      terms_version?: string;
+      privacy_version?: string;
+      platform_operator?: string;
+      terms_url?: string;
+      privacy_url?: string;
+      required_checkbox_text?: string;
+      terms?: Record<string, unknown>;
+      privacy?: Record<string, unknown>;
+      release_notes?: string;
+      publish?: boolean;
+    }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      idempotent: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>("/admin/legal/releases", adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminPublishLegalRelease: (
+    adminKey: string | undefined,
+    version: string,
+    payload: { reason: string; actor?: string }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>(`/admin/legal/releases/${encodeURIComponent(version)}/publish`, adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminRollbackLegal: (
+    adminKey: string | undefined,
+    payload: { reason: string; target_version?: string; actor?: string }
+  ) =>
+    reqAdminJson<{
+      ok: boolean;
+      release: ManagedAssetReleaseItem;
+      actor: string;
+      audit_id: number;
+    }>("/admin/legal/rollback", adminKey, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  adminRawGet: (adminKey: string | undefined, path: string) =>
+    reqAdminJson<unknown>(path, adminKey),
 };
+
+export interface ManagedAssetReleaseItem {
+  id: number;
+  asset_type: string;
+  asset_key: string;
+  version: string;
+  status: string;
+  is_active: boolean;
+  release_notes: string;
+  artifact_sha256?: string | null;
+  has_artifact: boolean;
+  created_by: string;
+  created_at?: string | null;
+  published_by?: string | null;
+  published_at?: string | null;
+  payload?: Record<string, unknown>;
+}
+
+export interface AdminOfficialTaskSummary {
+  slug: string;
+  active_version: string;
+  published_at?: string | null;
+  published_by?: string | null;
+  active_config: Record<string, unknown>;
+  runtime_dir: Record<string, unknown>;
+  releases_count: number;
+}
+
+export interface AdminOfficialTaskListResponse {
+  items: AdminOfficialTaskSummary[];
+  official_task_slugs: string[];
+}
+
+export interface AdminOfficialTaskDetailResponse {
+  slug: string;
+  active_version: string;
+  active_config: Record<string, unknown>;
+  defaults: Record<string, unknown>;
+  runtime_dir: Record<string, unknown>;
+  releases: ManagedAssetReleaseItem[];
+}
+
+export interface AdminPipelineStatusResponse {
+  runtime: {
+    runtime_dir?: string;
+    exists?: boolean;
+    git_head_sha?: string | null;
+    manifest?: Record<string, unknown> | null;
+    sync_script_available?: boolean;
+    [key: string]: unknown;
+  };
+  active_release: ManagedAssetReleaseItem | null;
+  pipeline_config: {
+    version: number;
+    updated_by?: string | null;
+    updated_at?: string | null;
+    config: ReviewPipelineConfig;
+  };
+  releases_count: number;
+}
+
+export interface AdminPipelineReleasesResponse {
+  active_version: string | null;
+  items: ManagedAssetReleaseItem[];
+}
+
+export interface AdminLegalReleasesResponse {
+  active_version: string;
+  active_source: "release" | "builtin_default";
+  active_documents: Record<string, unknown>;
+  builtin_default: Record<string, unknown>;
+  items: ManagedAssetReleaseItem[];
+}
 

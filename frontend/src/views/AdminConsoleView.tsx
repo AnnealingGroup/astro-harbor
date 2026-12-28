@@ -18,6 +18,8 @@ import {
   ReviewPipelineConfig,
 } from "../api/client";
 import { IconCheck, IconShieldCheck, IconX } from "../components/icons/Icons";
+import { ManagedAssetsPanel } from "../components/admin/ManagedAssetsPanel";
+import { AdminApiDocsPanel } from "../components/admin/AdminApiDocsPanel";
 import { AGREEMENT_VERSION, LegalConsentBox, PoweredByCorner } from "../components/ui/LegalConsentBox";
 
 interface AdminConsoleViewProps {
@@ -31,7 +33,7 @@ interface AdminConsoleViewProps {
 
 const BREAK_GLASS_STORAGE = "astro_admin_break_glass_key";
 
-type AdminTab = "submissions" | "author" | "teams" | "pipeline" | "audit" | "connect";
+type AdminTab = "submissions" | "author" | "teams" | "pipeline" | "assets" | "api-docs" | "audit" | "connect";
 
 function formatErrorMessage(err: unknown): { status?: number; message: string } {
   if (err instanceof ApiError) {
@@ -343,7 +345,24 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const [adminLegalAgreed, setAdminLegalAgreed] = useState<boolean>(false);
   const [adminLegalError, setAdminLegalError] = useState<boolean>(false);
 
-  const [activeTab, setActiveTab] = useState<AdminTab>("submissions");
+  const [activeTab, setActiveTab] = useState<AdminTab>(() => {
+    if (typeof window !== "undefined") {
+      const sec = new URLSearchParams(window.location.search).get("section");
+      if (
+        sec === "submissions" ||
+        sec === "author" ||
+        sec === "teams" ||
+        sec === "pipeline" ||
+        sec === "assets" ||
+        sec === "api-docs" ||
+        sec === "audit" ||
+        sec === "connect"
+      ) {
+        return sec;
+      }
+    }
+    return "submissions";
+  });
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [solveRows, setSolveRows] = useState<AdminSolveSubmission[]>([]);
   const [solvePage, setSolvePage] = useState<number>(1);
@@ -1490,6 +1509,14 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/docs"
+            target="_blank"
+            rel="noreferrer"
+            className="sw-btn-glass"
+          >
+            Swagger API 文档 ↗
+          </a>
           <button
             type="button"
             disabled={dataLoading}
@@ -1701,6 +1728,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         { id: "author" as AdminTab, label: `出题提交 (${authorTotal})` },
                         { id: "teams" as AdminTab, label: `队伍与用户 (${overview?.teams_total ?? teamsTotal})` },
                         { id: "pipeline" as AdminTab, label: "Pipeline 配置" },
+                        { id: "assets" as AdminTab, label: "资产发布管控" },
+                        { id: "api-docs" as AdminTab, label: "API 文档" },
                       ]
                     : []),
                   ...(canViewAudit ? [{ id: "audit" as AdminTab, label: `审计日志 (${auditTotal})` }] : []),
@@ -2866,6 +2895,28 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </form>
             )}
           </div>
+        )}
+
+        {/* Managed Private Assets (Official Tasks, Private Eval Pipeline, Legal/Privacy) */}
+        {activeTab === "assets" && canRead && (
+          <ManagedAssetsPanel
+            adminKey={breakGlassKey || undefined}
+            canManage={canManagePipeline}
+            onToast={(msg) => setToast(msg)}
+            onAuditChanged={() => {
+              if (canViewAudit) {
+                void loadAuditOnly(1);
+              }
+            }}
+          />
+        )}
+
+        {/* Embedded Interactive Admin API Docs */}
+        {activeTab === "api-docs" && canRead && (
+          <AdminApiDocsPanel
+            adminKey={breakGlassKey || undefined}
+            onToast={(msg) => setToast(msg)}
+          />
         )}
 
         {/* Audit Logs Table */}

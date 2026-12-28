@@ -64,7 +64,27 @@ async def lifespan(app: FastAPI):
         await queue.shutdown()
 
 
-app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan)
+OPENAPI_TAGS = [
+    {"name": "admin", "description": "受控管理后台 API：提交审阅、人工复核、Pipeline 配置、官方两道题/私有 Pipeline/隐私协议版本发布与回滚、审计日志与权限管理。"},
+    {"name": "authoring", "description": "出题赛道（Harbor 1.0 + L0–L5 科学评审）提交、查询与榜单接口。"},
+]
+
+app = FastAPI(
+    title=f"{settings.app_name} · 后台评测服务 API",
+    version="0.2.0",
+    description=(
+        "盖亚太空望远镜科学发现 AI 挑战赛后台评测服务 OpenAPI 文档。\n\n"
+        "- **Base URL**：`https://astro.deltae.tech`\n"
+        "- **参赛者鉴权**：`Authorization: Bearer <YOUR_API_KEY>`（PAT 或 `astro_` API Key）\n"
+        "- **后台管理鉴权**：Connect 统一身份细粒度权限（`admin:read` / `admin:override` / `admin:pipeline:manage` / `admin:audit:read`）或运维应急 `X-Admin-Key`\n"
+        "- **非公开资产发布管控**：`/api/v1/admin/official-tasks/*`、`/api/v1/admin/pipeline/*`、`/api/v1/admin/legal/*` 全量写入不可篡改 `admin_audit_logs`。"
+    ),
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+    openapi_url="/api/openapi.json",
+    openapi_tags=OPENAPI_TAGS,
+    lifespan=lifespan,
+)
 
 
 @app.middleware("http")
