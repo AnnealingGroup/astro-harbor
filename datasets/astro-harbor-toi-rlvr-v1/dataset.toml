@@ -1,0 +1,8 @@
+name = "astro-harbor-toi-rlvr-v1-pilot"
+version = "1.0"
+harbor_spec = "1.0"
+
+[splits]
+train = ["t1-lamost-spec-0001", "t1-gaia-nss-0001", "t2-toi-vet-0001", "t2-toi-vet-0002"]
+val = ["t2-toi-vet-0003"]
+test = ["t3-batch-vet-0001"]

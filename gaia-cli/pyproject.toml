@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gaia-cli"
+version = "0.1.0"
+description = "Minimal open-source CLI for Gaia AI4S Competition (auth, submit, status — zero admin surface)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+gaia = "gaia_cli.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gaia_cli*"]

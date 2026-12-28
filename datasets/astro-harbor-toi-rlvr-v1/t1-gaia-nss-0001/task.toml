@@ -1,0 +1,26 @@
+version = "1.0"
+
+[metadata]
+author_name = "AstroHarbor Team"
+author_email = "team@astroharbor.ai"
+difficulty = "easy"
+category = "astrophysics"
+tags = ["exoplanet", "tess", "gaia-dr4", "lamost-dr11", "rlvr", "tier1_atomic"]
+expert_time_estimate_min = 4.0
+junior_time_estimate_min = 15.0
+task_tier = "tier1_atomic"
+data_release = "Gaia DR4 + LAMOST DR11 + TESS (Harbor v1.0 Pilot)"
+
+[environment]
+build_timeout_sec = 120.0
+cpus = 2
+memory_mb = 2048
+storage_mb = 4096
+gpus = 0
+allow_internet = false
+
+[agent]
+timeout_sec = 150.0
+
+[verifier]
+timeout_sec = 30.0

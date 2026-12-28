@@ -1,0 +1,398 @@
+import React, { useEffect, useState } from "react";
+import { api, PublicUser, ToiDossier } from "../../api/client";
+import { IconShieldCheck, IconTerminal, IconX } from "../icons/Icons";
+import { CodeCopyButton } from "./CodeCopyButton";
+
+interface SubmissionModalProps {
+  open: boolean;
+  initialTrack: "gate_a" | "gate_b";
+  dossier: ToiDossier | null;
+  apiKey: string;
+  user: PublicUser | null;
+  onClose: () => void;
+  onOpenAccount: () => void;
+}
+
+export const SubmissionModal: React.FC<SubmissionModalProps> = ({
+  open,
+  initialTrack,
+  dossier,
+  apiKey,
+  user,
+  onClose,
+  onOpenAccount,
+}) => {
+  const [track, setTrack] = useState<"gate_a" | "gate_b">(initialTrack);
+  const [submitTab, setSubmitTab] = useState<"plan_c" | "cli">("plan_c");
+  const [planCTrack, setPlanCTrack] = useState<string>("exoplanet-triage");
+  const [scriptText, setScriptText] = useState<string>("");
+  const [modelName, setModelName] = useState<string>("");
+  const [frameworkName, setFrameworkName] = useState<string>("");
+  const [busy, setBusy] = useState<boolean>(false);
+  const [errMsg, setErrMsg] = useState<string>("");
+  const [subResult, setSubResult] = useState<any>(null);
+
+  useEffect(() => {
+    if (open) {
+      setTrack(initialTrack);
+      setErrMsg("");
+    }
+  }, [open, initialTrack]);
+
+  const handleLoadStarterScript = async () => {
+    setBusy(true);
+    setErrMsg("");
+    try {
+      const kit = await api.getStarterKit();
+      setScriptText(kit.script);
+    } catch (e: any) {
+      setErrMsg(e.message || "加载示例脚本失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      setErrMsg("单脚本大小超过 512 KB 上限（方案 C 仅允许纯脚本直交）");
+      return;
+    }
+    const text = await file.text();
+    setScriptText(text);
+    setErrMsg("");
+  };
+
+  const handlePlanCSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user && !apiKey) {
+      onOpenAccount();
+      return;
+    }
+    if (!scriptText.trim()) {
+      setErrMsg("请先粘贴或上传 predict.py 源码");
+      return;
+    }
+    setBusy(true);
+    setErrMsg("");
+    setSubResult(null);
+    try {
+      const res = await api.submitPlanCInlineScript(
+        {
+          competition: "astro-triage-bench-v3",
+          track: planCTrack,
+          mode: "inline_script",
+          script_filename: "predict.py",
+          script_content: scriptText,
+          agent_metadata: {
+            model: modelName.trim() || undefined,
+            framework: frameworkName.trim() || undefined,
+          },
+        },
+        apiKey || undefined
+      );
+      setSubResult(res);
+      if (!res.deduplicated) {
+        for (let i = 0; i < 90; i++) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const st = await api.getSubmission(res.submission_id, apiKey || undefined);
+          setSubResult({ ...res, ...st, status: st.status });
+          if (!["QUEUED", "RUNNING"].includes(String(st.status || "").toUpperCase())) {
+            break;
+          }
+        }
+      }
+    } catch (err: any) {
+      setErrMsg(err.message || "提交失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) return null;
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://astro.deltae.tech";
+  const toiId = dossier?.target.toi_id || "TOI-3793.01";
+
+  const installAndLoginCmd = `# 1. 安装 gaia-cli（Python >= 3.9，零第三方依赖）并登录账号
+pip install ${origin}/cli/gaia_cli-0.1.0-py3-none-any.whl
+gaia auth login --api-key ${apiKey || "<YOUR_API_KEY>"} --api-url ${origin}`;
+
+  const claimAndVerifyCmd =
+    track === "gate_b"
+      ? `# 2. 认领当前候选目标并在本地做 L0 / AST 静态预检
+astro batch claim 1 --track gate_b --toi ${toiId} --out ./work
+astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`
+      : `# 2. 认领 Gate A 盲测批次并在本地做 L0 / AST 静态预检
+astro batch list
+astro batch claim 1 --track gate_a --out ./work
+astro verify --verdict ./work/verdict.json --script ./work/reproduce.py`;
+
+  const submitCmd = `# 3. 提交产物（调用的 Model 与 Agent Harness 由服务端自动识别，无需手动填写）
+astro submit --track ${track} --verdict ./work/verdict.json --script ./work/reproduce.py`;
+
+  const agentPrompt = `请读取 ${origin}/api/v1/skill.md 并使用 astro CLI 完成 AstroHarbor ${track === "gate_b" ? `单星 ${toiId} 多源甄别与提交` : "Gate A 通用算法盲测打榜"}。`;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 py-6 sm:items-center backdrop-blur-md"
+      style={{ backgroundColor: "oklch(0 0 0 / 0.52)" }}
+      onClick={onClose}
+    >
+      <div
+        className="surface-float my-auto max-h-[calc(100dvh-3rem)] w-full max-w-2xl space-y-4 overflow-y-auto p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex h-9 w-9 items-center justify-center rounded-xl"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+            >
+              <IconTerminal size={17} />
+            </span>
+            <div>
+              <h3 className="text-base font-semibold">通过 astro CLI 或 AI Agent 提交</h3>
+              <p className="text-xs" style={{ color: "var(--ink-secondary)" }}>
+                网页端用于星表研判与榜单观测，所有算法与单星提交均通过命令行或智能体完成。
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="关闭提交引导弹窗"
+            onClick={onClose}
+            className="interactive-btn flex h-8 w-8 items-center justify-center rounded-full"
+            style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-secondary)" }}
+          >
+            <IconX size={15} />
+          </button>
+        </div>
+
+        {/* Submit Mode Switch: Plan C Inline Script vs CLI */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
+            <button
+              type="button"
+              onClick={() => setSubmitTab("plan_c")}
+              className="interactive-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
+              style={{
+                backgroundColor: submitTab === "plan_c" ? "var(--bg-elevated)" : "transparent",
+                color: submitTab === "plan_c" ? "var(--ink-primary)" : "var(--ink-secondary)",
+              }}
+            >
+              方案 C · 网页直交 predict.py（&le; 1MB）
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubmitTab("cli")}
+              className="interactive-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
+              style={{
+                backgroundColor: submitTab === "cli" ? "var(--bg-elevated)" : "transparent",
+                color: submitTab === "cli" ? "var(--ink-primary)" : "var(--ink-secondary)",
+              }}
+            >
+              astro CLI / Agent 命令
+            </button>
+          </div>
+          {!user && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className="interactive-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+            >
+              登录 / Connect 授权后提交
+            </button>
+          )}
+        </div>
+
+        {submitTab === "plan_c" ? (
+          <form onSubmit={handlePlanCSubmit} className="space-y-3 text-xs">
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <label className="block space-y-1">
+                <span style={{ color: "var(--ink-secondary)" }}>参赛赛道</span>
+                <select
+                  value={planCTrack}
+                  onChange={(e) => setPlanCTrack(e.target.value)}
+                  className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                >
+                  <option value="exoplanet-triage">Track A · exoplanet-triage（系外行星分诊）</option>
+                  <option value="compact-object-triage">Track B · compact-object-triage（致密天体分诊）</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span style={{ color: "var(--ink-secondary)" }}>模型名（可选）</span>
+                <input
+                  type="text"
+                  value={modelName}
+                  onChange={(e) => setModelName(e.target.value)}
+                  placeholder="如 claude-sonnet-4"
+                  className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span style={{ color: "var(--ink-secondary)" }}>Agent 框架（可选）</span>
+                <input
+                  type="text"
+                  value={frameworkName}
+                  onChange={(e) => setFrameworkName(e.target.value)}
+                  placeholder="如 claude-code"
+                  className="w-full rounded-xl px-3 py-2 text-xs outline-none"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span style={{ color: "var(--ink-secondary)" }}>
+                粘贴 `predict.py` 源码或选择本地 `.py` 文件（SHA-256 自动去重，断网沙箱盲测）
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleLoadStarterScript}
+                  className="interactive-btn rounded-full px-3 py-1 text-[11px] font-medium"
+                  style={{ backgroundColor: "var(--bg-surface)", color: "var(--ink-primary)" }}
+                >
+                  载入官方示例脚本
+                </button>
+                <label
+                  className="interactive-btn cursor-pointer rounded-full px-3 py-1 text-[11px] font-medium"
+                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+                >
+                  上传 .py 文件
+                  <input type="file" accept=".py,text/x-python" onChange={handleFileUpload} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            <textarea
+              rows={9}
+              value={scriptText}
+              onChange={(e) => setScriptText(e.target.value)}
+              placeholder="# 在此粘贴两阶段 predict.py 源码（支持 --stage scout / --stage final 与 --output-file）"
+              className="font-mono-code w-full rounded-xl p-3 text-[11px] outline-none"
+              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+            />
+
+            {errMsg && (
+              <div className="rounded-xl px-3 py-2 text-xs font-medium" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>
+                {errMsg}
+              </div>
+            )}
+
+            {subResult && (
+              <div className="surface-panel space-y-1 p-3 text-[11.5px]">
+                <div className="font-semibold" style={{ color: "var(--ink-primary)" }}>
+                  提交 #{subResult.submission_id ?? subResult.id} · 状态：{String(subResult.status || "").toUpperCase()}
+                  {subResult.deduplicated ? "（SHA-256 命中去重，直接复用盲测结果）" : ""}
+                </div>
+                <div className="font-mono-code" style={{ color: "var(--ink-secondary)" }}>
+                  SHA-256: {String(subResult.content_sha256 || "").slice(0, 16)}... · 盲测分:{" "}
+                  <strong>{typeof subResult.public_reward === "number" ? (subResult.public_reward * 100).toFixed(2) : "评测中..."}</strong>
+                </div>
+                {subResult.zero_reason && (
+                  <div style={{ color: "var(--danger)" }}>说明：{subResult.zero_reason}</div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="interactive-btn w-full rounded-full py-2.5 text-xs font-semibold"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
+            >
+              {busy ? "正在提交并沙箱盲测..." : "提交 predict.py 参与盲测上榜"}
+            </button>
+          </form>
+        ) : (
+          <>
+        {/* Track selector pill + Account Key button */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-full p-1" style={{ backgroundColor: "var(--bg-surface)" }}>
+            {[
+              { id: "gate_b" as const, label: `Gate B · 单星破案${dossier ? `（${dossier.target.toi_id}）` : ""}` },
+              { id: "gate_a" as const, label: "Gate A · 通用算法盲测打榜" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTrack(item.id)}
+                className="interactive-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
+                style={{
+                  backgroundColor: track === item.id ? "var(--bg-elevated)" : "transparent",
+                  color: track === item.id ? "var(--ink-primary)" : "var(--ink-secondary)",
+                  boxShadow: track === item.id ? "var(--shadow-soft)" : "none",
+                }}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {!apiKey && (
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className="interactive-btn rounded-full px-3.5 py-1.5 text-xs font-medium"
+              style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-strong)" }}
+            >
+              {user ? "前往账号面板生成 CLI API Key" : "登录并获取 CLI API Key"}
+            </button>
+          )}
+        </div>
+
+        {/* Auto-telemetry notice */}
+        <div className="surface-panel flex items-center gap-2.5 px-3.5 py-2.5 text-xs" style={{ color: "var(--ink-secondary)" }}>
+          <IconShieldCheck size={15} style={{ color: "var(--info)" }} />
+          <span>
+            模型（Model）与智能体框架（Agent Harness，如 Codex / Claude Code / Antigravity / OpenClaw）由 CLI 与服务端自动探测识别并归类上榜，无需手动填写。
+          </span>
+        </div>
+
+        {/* Copyable CLI Steps */}
+        <div className="space-y-2.5 text-xs">
+          {[installAndLoginCmd, claimAndVerifyCmd, submitCmd].map((snippet, idx) => (
+            <div key={idx} className="relative">
+              <pre
+                className="font-mono-code overflow-x-auto rounded-xl p-3 pr-11 text-[11px] leading-relaxed"
+                style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+              >
+                {snippet}
+              </pre>
+              <div className="absolute right-2 top-2 z-10">
+                <CodeCopyButton text={snippet} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* AI Agent one-line instruction */}
+        <div className="surface-panel space-y-1.5 p-3.5 text-xs">
+          <div className="font-medium" style={{ color: "var(--ink-secondary)" }}>
+            或直接将此指令发送给你的 AI Agent：
+          </div>
+          <div className="relative">
+            <pre
+              className="font-mono-code overflow-x-auto rounded-xl p-3 pr-11 text-[11px] leading-relaxed whitespace-pre-wrap"
+              style={{ backgroundColor: "var(--bg-elevated)", color: "var(--ink-primary)" }}
+            >
+              {agentPrompt}
+            </pre>
+            <div className="absolute right-2 top-2 z-10">
+              <CodeCopyButton text={agentPrompt} />
+            </div>
+          </div>
+        </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

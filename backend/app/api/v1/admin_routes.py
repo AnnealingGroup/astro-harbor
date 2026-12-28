@@ -1,0 +1,1699 @@
+"""Controlled Admin API (/api/v1/admin/*) backed by Annealing Connect RBAC / real-time PDP.
+
+Authorization model:
+  1. Primary: Annealing Connect OIDC Web Session (HttpOnly cookie) or Connect Bearer PAT/JWT
+     (`at_pat_*` / OAuth JWT), verified against Connect real-time PDP (`POST /api/v1/authz/check`)
+     for fine-grained `admin:*` permissions:
+       - `admin:read`            (overview, solve submissions, task-authoring submissions)
+       - `admin:override`        (manual score/status/grade overrides)
+       - `admin:audit:read`      (immutable admin_audit_logs)
+       - `admin:pipeline:manage` (future dynamic review pipeline / rubrics config)
+  2. Strict boundary: participant `astro_` local API keys are NEVER accepted on `/api/v1/admin/*`
+     (prevents leaked competition/Agent prompt tokens from escalating to admin privileges).
+  3. Audit integrity: for Connect/session-authenticated admins, `AdminAuditLog.actor` is derived
+     solely from the verified authenticated user (cannot be spoofed by request payload).
+  4. Optional break-glass fallback: `X-Admin-Key` works only when `ASTRO_ADMIN_API_KEY` is configured
+     and `ASTRO_ADMIN_ALLOW_STATIC_KEY=true`, and audit entries are explicitly tagged `key:<actor>`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from annealing_connect import ConnectAPIError, ConnectNotConfiguredError, ConnectUpstreamError
+
+from backend.app.api.v1.authoring_routes import run_task_package_review
+from backend.app.api.v1.deps import get_current_user
+from backend.app.config import settings
+from backend.app.db.models import (
+    AdminAuditLog,
+    Submission,
+    TaskPackageSubmission,
+    Team,
+    TeamMember,
+    TeamRegistration,
+    User,
+    UserAgreementConsent,
+    VerificationRun,
+    utcnow,
+)
+from backend.app.db.session import get_session
+from backend.app.services.connect_auth import (
+    ASTRO_HARBOR_MANIFEST,
+    check_connect_authz,
+    get_connect_client,
+    get_connect_mgmt_token,
+    has_connect_admin_capability,
+    is_connect_configured,
+)
+from backend.app.services.pipeline_config import (
+    DEFAULT_REVIEW_PIPELINE_CONFIG,
+    get_active_pipeline_config,
+    get_check_definitions,
+    save_pipeline_config,
+)
+from backend.app.services.teams import (
+    add_member_to_team,
+    ensure_team_backfilled_for_user,
+    get_team_map_for_users,
+    remove_member_from_team,
+    serialize_team,
+)
+
+PERM_ADMIN_READ = "admin:read"
+PERM_ADMIN_OVERRIDE = "admin:override"
+PERM_ADMIN_AUDIT_READ = "admin:audit:read"
+PERM_ADMIN_PIPELINE_MANAGE = "admin:pipeline:manage"
+PERM_ADMIN_MEMBERS_MANAGE = "admin:members:manage"
+
+admin_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+
+
+@dataclass(frozen=True)
+class AdminPrincipal:
+    auth_via: str  # "connect_session" | "connect_bearer" | "local_session" | "break_glass_key"
+    actor: str
+    display_name: str
+    user_id: int | None
+    connect_sub: str | None
+    app_roles: list[str]
+    global_roles: list[str]
+    app_permissions: list[str]
+    app_denied_permissions: list[str]
+    token_scoped: bool
+    capabilities: dict[str, bool]
+
+
+def _is_break_glass_enabled() -> bool:
+    return bool(settings.admin_allow_static_key and (settings.admin_api_key or "").strip())
+
+
+def _compute_capabilities(
+    *,
+    app_permissions: list[str],
+    app_denied_permissions: list[str],
+    app_roles: list[str],
+    global_roles: list[str],
+    token_scoped: bool,
+) -> dict[str, bool]:
+    allow_role_fb = settings.admin_allow_connect_admin_role
+    return {
+        "can_read": has_connect_admin_capability(
+            PERM_ADMIN_READ,
+            app_permissions=app_permissions,
+            app_denied_permissions=app_denied_permissions,
+            app_roles=app_roles,
+            global_roles=global_roles,
+            token_scoped=token_scoped,
+            allow_admin_role_fallback=allow_role_fb,
+        ),
+        "can_override": has_connect_admin_capability(
+            PERM_ADMIN_OVERRIDE,
+            app_permissions=app_permissions,
+            app_denied_permissions=app_denied_permissions,
+            app_roles=app_roles,
+            global_roles=global_roles,
+            token_scoped=token_scoped,
+            allow_admin_role_fallback=allow_role_fb,
+        ),
+        "can_view_audit": has_connect_admin_capability(
+            PERM_ADMIN_AUDIT_READ,
+            app_permissions=app_permissions,
+            app_denied_permissions=app_denied_permissions,
+            app_roles=app_roles,
+            global_roles=global_roles,
+            token_scoped=token_scoped,
+            allow_admin_role_fallback=allow_role_fb,
+        ),
+        "can_manage_pipeline": has_connect_admin_capability(
+            PERM_ADMIN_PIPELINE_MANAGE,
+            app_permissions=app_permissions,
+            app_denied_permissions=app_denied_permissions,
+            app_roles=app_roles,
+            global_roles=global_roles,
+            token_scoped=token_scoped,
+            allow_admin_role_fallback=allow_role_fb,
+        ),
+        "can_manage_members": has_connect_admin_capability(
+            PERM_ADMIN_MEMBERS_MANAGE,
+            app_permissions=app_permissions,
+            app_denied_permissions=app_denied_permissions,
+            app_roles=app_roles,
+            global_roles=global_roles,
+            token_scoped=token_scoped,
+            allow_admin_role_fallback=allow_role_fb,
+        ),
+    }
+
+
+def require_admin_permission(permission: str | None) -> Callable[..., Any]:
+    """Dependency enforcing Annealing Connect RBAC/PDP (with optional break-glass X-Admin-Key)."""
+
+    async def _dependency(
+        request: Request,
+        authorization: str | None = Header(default=None),
+        x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+        session: AsyncSession = Depends(get_session),
+    ) -> AdminPrincipal:
+        # 1. Optional Break-Glass X-Admin-Key path (only when header is explicitly sent)
+        if x_admin_key is not None and x_admin_key.strip() != "":
+            configured = (settings.admin_api_key or "").strip()
+            if not settings.admin_allow_static_key or not configured:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Break-glass X-Admin-Key auth is disabled; sign in with Annealing Connect",
+                )
+            if not secrets.compare_digest(x_admin_key.strip(), configured):
+                raise HTTPException(status_code=403, detail="Invalid X-Admin-Key")
+            return AdminPrincipal(
+                auth_via="break_glass_key",
+                actor="break-glass",
+                display_name="Break-Glass Admin Key",
+                user_id=None,
+                connect_sub=None,
+                app_roles=["break_glass"],
+                global_roles=[],
+                app_permissions=["admin:*"],
+                app_denied_permissions=[],
+                token_scoped=False,
+                capabilities={
+                    "can_read": True,
+                    "can_override": True,
+                    "can_view_audit": True,
+                    "can_manage_pipeline": True,
+                    "can_manage_members": True,
+                },
+            )
+
+        # 2. Primary path: Connect Web Session Cookie or Connect Bearer PAT/JWT
+        user = await get_current_user(request=request, authorization=authorization, session=session)
+        auth_source = getattr(request.state, "auth_source", None)
+        if auth_source == "local_api_key":
+            raise HTTPException(
+                status_code=403,
+                detail="Participant astro_ API keys cannot access Admin API; use Annealing Connect session or PAT",
+            )
+
+        if is_connect_configured():
+            cauth = getattr(request.state, "connect_auth", None)
+            if not user.connect_sub and cauth is None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Admin access requires an Annealing Connect linked account",
+                )
+
+            req_perms = [permission] if permission else ["platform:access"]
+            if cauth and cauth.get("auth_kind") == "connect_bearer" and cauth.get("token"):
+                pdp_status, pdp = await check_connect_authz(
+                    token=str(cauth["token"]),
+                    permissions=req_perms,
+                    use_cache=True,
+                )
+                auth_via = "connect_bearer"
+            else:
+                pdp_status, pdp = await check_connect_authz(
+                    user_id=user.connect_sub,
+                    permissions=req_perms,
+                    use_cache=True,
+                )
+                auth_via = "connect_session"
+
+            if pdp_status >= 500:
+                raise HTTPException(status_code=503, detail="Annealing Connect PDP temporarily unavailable")
+            if pdp_status != 200:
+                raise HTTPException(status_code=403, detail="Annealing Connect denied admin access")
+
+            pdp_allowed = bool(pdp.get("allowed"))
+            pdp_reason = str(pdp.get("reason") or "access_denied")
+            if not pdp_allowed:
+                if pdp_reason in {"invalid_or_expired_token", "user_disabled", "user_not_found"}:
+                    raise HTTPException(
+                        status_code=401,
+                        detail=f"Annealing Connect identity inactive ({pdp_reason})",
+                    )
+                if pdp_reason != "missing_required_permission":
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Annealing Connect denied admin access ({pdp_reason})",
+                    )
+
+            def _pdp_list(pdp_key: str, cauth_key: str) -> list[str]:
+                if pdp_key in pdp and pdp[pdp_key] is not None:
+                    return list(pdp[pdp_key])
+                return list((cauth or {}).get(cauth_key) or [])
+
+            app_roles = _pdp_list("appRoles", "app_roles")
+            global_roles = _pdp_list("globalRoles", "global_roles")
+            app_permissions = _pdp_list("appPermissions", "app_permissions")
+            app_denied = _pdp_list("appDeniedPermissions", "app_denied_permissions")
+            token_scoped = bool(pdp.get("tokenScoped", (cauth or {}).get("token_scoped", False)))
+
+            capabilities = _compute_capabilities(
+                app_permissions=app_permissions,
+                app_denied_permissions=app_denied,
+                app_roles=app_roles,
+                global_roles=global_roles,
+                token_scoped=token_scoped,
+            )
+
+            if permission is None:
+                if not any(capabilities.values()):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Annealing Connect account lacks AstroHarbor admin role or admin:* permission",
+                    )
+            elif not pdp_allowed:
+                # Allow Connect `owner`/`admin` role fallback only when explicitly permitted,
+                # not denied, and not a narrowed PAT (`token_scoped=False`).
+                if not has_connect_admin_capability(
+                    permission,
+                    app_permissions=app_permissions,
+                    app_denied_permissions=app_denied,
+                    app_roles=app_roles,
+                    global_roles=global_roles,
+                    token_scoped=token_scoped,
+                    allow_admin_role_fallback=settings.admin_allow_connect_admin_role,
+                ):
+                    missing = pdp.get("missingPermissions") or [permission]
+                    raise HTTPException(
+                        status_code=403,
+                        detail=f"Annealing Connect permission denied (required={','.join(missing)})",
+                    )
+
+            return AdminPrincipal(
+                auth_via=auth_via,
+                actor=user.handle,
+                display_name=user.display_name,
+                user_id=user.id,
+                connect_sub=user.connect_sub,
+                app_roles=app_roles,
+                global_roles=global_roles,
+                app_permissions=app_permissions,
+                app_denied_permissions=app_denied,
+                token_scoped=token_scoped,
+                capabilities=capabilities,
+            )
+
+        # 3. Local/offline fallback (only when Connect OIDC is unconfigured)
+        if user.role != "admin":
+            raise HTTPException(
+                status_code=403,
+                detail=f"Role '{user.role}' lacks admin permission",
+            )
+        return AdminPrincipal(
+            auth_via="local_session",
+            actor=user.handle,
+            display_name=user.display_name,
+            user_id=user.id,
+            connect_sub=user.connect_sub,
+            app_roles=["admin"],
+            global_roles=[],
+            app_permissions=["admin:*"],
+            app_denied_permissions=[],
+            token_scoped=False,
+            capabilities={
+                "can_read": True,
+                "can_override": True,
+                "can_view_audit": True,
+                "can_manage_pipeline": True,
+                "can_manage_members": True,
+            },
+        )
+
+    return _dependency
+
+
+def _resolve_audit_actor(principal: AdminPrincipal, requested_actor: str | None) -> str:
+    """Derive tamper-proof audit actor from authenticated principal."""
+    if principal.auth_via != "break_glass_key":
+        return principal.actor[:64]
+    cleaned = (requested_actor or "").strip()
+    if not cleaned:
+        raise HTTPException(
+            status_code=422,
+            detail="actor is required when using break-glass X-Admin-Key",
+        )
+    if cleaned.startswith("key:"):
+        return cleaned[:64]
+    return f"key:{cleaned}"[:64]
+
+
+class SolveOverrideRequest(BaseModel):
+    actor: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional actor label (used only for break-glass X-Admin-Key; ignored for Connect-authenticated admins)",
+    )
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    public_reward: float | None = Field(default=None, ge=0.0, le=100.0)
+    status: str | None = Field(default=None, max_length=32)
+
+
+class AuthorOverrideRequest(BaseModel):
+    actor: str | None = Field(
+        default=None,
+        max_length=64,
+        description="Optional actor label (used only for break-glass X-Admin-Key; ignored for Connect-authenticated admins)",
+    )
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    score: float | None = Field(default=None, ge=0.0, le=100.0)
+    grade: str | None = Field(default=None, max_length=4)
+    passed: bool | None = None
+
+
+@admin_router.get("/me")
+async def admin_me(
+    principal: AdminPrincipal = Depends(require_admin_permission(None)),
+) -> dict[str, Any]:
+    return {
+        "authenticated": True,
+        "auth_via": principal.auth_via,
+        "actor": principal.actor,
+        "display_name": principal.display_name,
+        "user_id": principal.user_id,
+        "connect_sub": principal.connect_sub,
+        "app_roles": principal.app_roles,
+        "global_roles": principal.global_roles,
+        "app_permissions": principal.app_permissions,
+        "app_denied_permissions": principal.app_denied_permissions,
+        "token_scoped": principal.token_scoped,
+        "capabilities": principal.capabilities,
+        "connect_issuer": settings.oidc_issuer if is_connect_configured() else None,
+        "break_glass_enabled": _is_break_glass_enabled(),
+    }
+
+
+def _reward_to_score_100(val: float) -> float:
+    """Convert normalized 0..1 RLVR reward to 0..100 display score (pass-through if already > 1)."""
+    return val * 100.0 if val <= 1.0 else val
+
+
+@admin_router.get("/overview")
+async def admin_overview(
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    solve_total = int(await session.scalar(select(func.count(Submission.id))) or 0)
+    author_total = int(await session.scalar(select(func.count(TaskPackageSubmission.id))) or 0)
+    audit_total = int(await session.scalar(select(func.count(AdminAuditLog.id))) or 0)
+    users_total = int(await session.scalar(select(func.count(User.id))) or 0)
+
+    since_24h = utcnow() - timedelta(hours=24)
+    recent_24h_solves = int(
+        await session.scalar(select(func.count(Submission.id)).where(Submission.created_at >= since_24h)) or 0
+    )
+    recent_24h_authors = int(
+        await session.scalar(
+            select(func.count(TaskPackageSubmission.id)).where(TaskPackageSubmission.created_at >= since_24h)
+        )
+        or 0
+    )
+
+    # Solve analytics by track & status
+    solve_rows = (
+        await session.execute(
+            select(Submission.track, Submission.status, Submission.eval_state, Submission.public_reward)
+        )
+    ).all()
+    solve_by_track: dict[str, dict[str, Any]] = {}
+    solve_by_status: dict[str, int] = {}
+    scored_rewards: list[float] = []
+    for track, st, eval_st, reward in solve_rows:
+        tkey = track or "unknown"
+        skey = st or "UNKNOWN"
+        solve_by_status[skey] = solve_by_status.get(skey, 0) + 1
+        entry = solve_by_track.setdefault(
+            tkey, {"total": 0, "scored": 0, "rewards": [], "avg_reward": 0.0, "best_reward": 0.0}
+        )
+        entry["total"] += 1
+        is_scored = (eval_st in {"SCORED", "PROVISIONAL"}) or (st in {"VERIFIED", "CROSS_CONFIRMED", "CHALLENGE_WINDOW"})
+        if is_scored and reward is not None:
+            rval = _reward_to_score_100(float(reward))
+            entry["scored"] += 1
+            entry["rewards"].append(rval)
+            scored_rewards.append(rval)
+    for entry in solve_by_track.values():
+        revs = entry.pop("rewards")
+        if revs:
+            entry["avg_reward"] = round(sum(revs) / len(revs), 2)
+            entry["best_reward"] = round(max(revs), 2)
+
+    # Author analytics by grade & status
+    author_rows = (
+        await session.execute(
+            select(TaskPackageSubmission.status, TaskPackageSubmission.grade, TaskPackageSubmission.score, TaskPackageSubmission.passed)
+        )
+    ).all()
+    author_by_grade: dict[str, int] = {"S": 0, "A": 0, "B": 0, "C": 0, "D": 0}
+    author_by_status: dict[str, int] = {}
+    author_passed_total = 0
+    author_scores: list[float] = []
+    for st, gr, sc, passed in author_rows:
+        skey = st or "UNKNOWN"
+        author_by_status[skey] = author_by_status.get(skey, 0) + 1
+        if gr:
+            gkey = str(gr).upper()
+            author_by_grade[gkey] = author_by_grade.get(gkey, 0) + 1
+        if passed:
+            author_passed_total += 1
+        if sc is not None and st == "COMPLETED":
+            author_scores.append(float(sc))
+
+    _, pipe_ver, _, _ = await get_active_pipeline_config(session)
+    teams_total = int(await session.scalar(select(func.count(Team.id))) or 0)
+    if teams_total == 0:
+        teams_total = int(await session.scalar(select(func.count(TeamRegistration.id))) or 0)
+
+    return {
+        "solve_submissions_total": solve_total,
+        "author_submissions_total": author_total,
+        "audit_logs_total": audit_total,
+        "users_total": users_total,
+        "teams_total": teams_total,
+        "recent_24h_solves": recent_24h_solves,
+        "recent_24h_authors": recent_24h_authors,
+        "solve_scored_total": len(scored_rewards),
+        "solve_avg_reward": round(sum(scored_rewards) / len(scored_rewards), 2) if scored_rewards else 0.0,
+        "solve_max_reward": round(max(scored_rewards), 2) if scored_rewards else 0.0,
+        "solve_by_track": solve_by_track,
+        "solve_by_status": solve_by_status,
+        "author_passed_total": author_passed_total,
+        "author_avg_score": round(sum(author_scores) / len(author_scores), 2) if author_scores else 0.0,
+        "author_by_grade": author_by_grade,
+        "author_by_status": author_by_status,
+        "pipeline_config_version": pipe_ver,
+    }
+
+
+@admin_router.get("/submissions")
+async def admin_list_solve_submissions(
+    track: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
+    min_reward: float | None = Query(default=None, ge=0.0, le=100.0),
+    max_reward: float | None = Query(default=None, ge=0.0, le=100.0),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, Any]] | dict[str, Any]:
+    base_from = select(Submission, User.handle, User.display_name).outerjoin(User, User.id == Submission.user_id)
+    count_stmt = select(func.count(Submission.id)).select_from(Submission).outerjoin(User, User.id == Submission.user_id)
+
+    where_clauses: list[Any] = []
+    if track:
+        where_clauses.append(Submission.track == track.strip())
+    if status:
+        where_clauses.append(Submission.status == status.strip())
+    if min_reward is not None:
+        where_clauses.append(Submission.public_reward >= min_reward)
+    if max_reward is not None:
+        where_clauses.append(Submission.public_reward <= max_reward)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        conds = [
+            User.handle.ilike(needle),
+            User.display_name.ilike(needle),
+            Submission.track.ilike(needle),
+            Submission.model_name.ilike(needle),
+            Submission.agent_harness.ilike(needle),
+        ]
+        if q.strip().lstrip("#").isdigit():
+            conds.append(Submission.id == int(q.strip().lstrip("#")))
+        where_clauses.append(or_(*conds))
+
+    stmt = base_from.order_by(desc(Submission.created_at))
+    for clause in where_clauses:
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+
+    if page is not None:
+        total = int((await session.execute(count_stmt)).scalar() or 0)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        eff_page = min(page, total_pages)
+        rows = (await session.execute(stmt.offset((eff_page - 1) * page_size).limit(page_size))).all()
+    else:
+        rows = (await session.execute(stmt.offset(offset).limit(limit))).all()
+
+    items = [
+        {
+            "id": r.id,
+            "user_id": r.user_id,
+            "user_handle": u_handle,
+            "user_display_name": u_name,
+            "track": r.track,
+            "competition": r.competition,
+            "model_name": r.model_name,
+            "agent_harness": r.agent_harness,
+            "trust_tier": r.trust_tier,
+            "status": r.status,
+            "eval_state": r.eval_state,
+            "public_reward": r.public_reward,
+            "zero_reason": r.zero_reason,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r, u_handle, u_name in rows
+    ]
+    if page is not None:
+        return {
+            "items": items,
+            "total": total,
+            "page": eff_page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
+    return items
+
+
+@admin_router.post("/submissions/{submission_id}/override")
+async def admin_override_solve_submission(
+    submission_id: int,
+    req: SolveOverrideRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_OVERRIDE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    sub = await session.get(Submission, submission_id)
+    if sub is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+
+    before = {"public_reward": sub.public_reward, "status": sub.status}
+    if req.public_reward is not None:
+        sub.public_reward = float(req.public_reward)
+    if req.status is not None:
+        sub.status = req.status.strip()
+    after = {"public_reward": sub.public_reward, "status": sub.status}
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="override_solve_submission",
+        target_type="submission",
+        target_id=str(sub.id),
+        reason=req.reason.strip(),
+        before_json=before,
+        after_json=after,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "submission_id": sub.id,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "before": before,
+        "after": after,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.get("/task-authoring/submissions")
+async def admin_list_author_submissions(
+    status: str | None = Query(default=None),
+    grade: str | None = Query(default=None),
+    target_track: str | None = Query(default=None),
+    passed: bool | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, Any]] | dict[str, Any]:
+    stmt = (
+        select(TaskPackageSubmission, User.handle, User.display_name)
+        .outerjoin(User, User.id == TaskPackageSubmission.user_id)
+        .order_by(desc(TaskPackageSubmission.created_at))
+    )
+    count_stmt = (
+        select(func.count(TaskPackageSubmission.id))
+        .select_from(TaskPackageSubmission)
+        .outerjoin(User, User.id == TaskPackageSubmission.user_id)
+    )
+
+    where_clauses: list[Any] = []
+    if status:
+        where_clauses.append(TaskPackageSubmission.status == status.strip())
+    if grade:
+        where_clauses.append(TaskPackageSubmission.grade == grade.strip().upper())
+    if target_track:
+        where_clauses.append(TaskPackageSubmission.target_track == target_track.strip())
+    if passed is not None:
+        where_clauses.append(TaskPackageSubmission.passed == passed)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        conds = [
+            TaskPackageSubmission.title.ilike(needle),
+            TaskPackageSubmission.task_slug.ilike(needle),
+            User.handle.ilike(needle),
+            User.display_name.ilike(needle),
+        ]
+        if q.strip().lstrip("#").isdigit():
+            conds.append(TaskPackageSubmission.id == int(q.strip().lstrip("#")))
+        where_clauses.append(or_(*conds))
+
+    for clause in where_clauses:
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+
+    if page is not None:
+        total = int((await session.execute(count_stmt)).scalar() or 0)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        eff_page = min(page, total_pages)
+        rows = (await session.execute(stmt.offset((eff_page - 1) * page_size).limit(page_size))).all()
+    else:
+        rows = (await session.execute(stmt.offset(offset).limit(limit))).all()
+
+    items = [
+        {
+            "id": r.id,
+            "user_id": r.user_id,
+            "user_handle": u_handle,
+            "user_display_name": u_name,
+            "title": r.title,
+            "task_slug": r.task_slug,
+            "target_track": r.target_track,
+            "package_filename": r.package_filename,
+            "package_bytes": r.package_bytes,
+            "status": r.status,
+            "score": r.score,
+            "grade": r.grade,
+            "passed": r.passed,
+            "review": r.review_json,
+            "created_at": r.created_at.isoformat(),
+            "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+        }
+        for r, u_handle, u_name in rows
+    ]
+    if page is not None:
+        return {
+            "items": items,
+            "total": total,
+            "page": eff_page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
+    return items
+
+
+@admin_router.post("/task-authoring/submissions/{package_id}/override")
+async def admin_override_author_submission(
+    package_id: int,
+    req: AuthorOverrideRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_OVERRIDE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+
+    before = {"score": pkg.score, "grade": pkg.grade, "passed": pkg.passed}
+    if req.score is not None:
+        pkg.score = float(req.score)
+    if req.grade is not None:
+        pkg.grade = req.grade.strip().upper()
+    if req.passed is not None:
+        pkg.passed = bool(req.passed)
+    after = {"score": pkg.score, "grade": pkg.grade, "passed": pkg.passed}
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="override_author_submission",
+        target_type="task_package_submission",
+        target_id=str(pkg.id),
+        reason=req.reason.strip(),
+        before_json=before,
+        after_json=after,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "package_id": pkg.id,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "before": before,
+        "after": after,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.get("/audit-logs")
+async def admin_list_audit_logs(
+    q: str | None = Query(default=None, max_length=120),
+    action: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    page: int | None = Query(default=None, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_AUDIT_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict[str, Any]] | dict[str, Any]:
+    stmt = select(AdminAuditLog).order_by(desc(AdminAuditLog.created_at))
+    count_stmt = select(func.count(AdminAuditLog.id)).select_from(AdminAuditLog)
+
+    where_clauses: list[Any] = []
+    if action and action.strip():
+        where_clauses.append(AdminAuditLog.action == action.strip())
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        conds = [
+            AdminAuditLog.actor.ilike(needle),
+            AdminAuditLog.action.ilike(needle),
+            AdminAuditLog.target_type.ilike(needle),
+            AdminAuditLog.target_id.ilike(needle),
+            AdminAuditLog.reason.ilike(needle),
+        ]
+        if q.strip().lstrip("#").isdigit():
+            conds.append(AdminAuditLog.id == int(q.strip().lstrip("#")))
+        where_clauses.append(or_(*conds))
+
+    for clause in where_clauses:
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+
+    if page is not None:
+        total = int((await session.execute(count_stmt)).scalar() or 0)
+        total_pages = max(1, (total + page_size - 1) // page_size)
+        eff_page = min(page, total_pages)
+        rows = (await session.execute(stmt.offset((eff_page - 1) * page_size).limit(page_size))).scalars().all()
+    else:
+        rows = (await session.execute(stmt.offset(offset).limit(limit))).scalars().all()
+
+    items = [
+        {
+            "id": r.id,
+            "actor": r.actor,
+            "action": r.action,
+            "target_type": r.target_type,
+            "target_id": r.target_id,
+            "reason": r.reason,
+            "before": r.before_json,
+            "after": r.after_json,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
+    if page is not None:
+        return {
+            "items": items,
+            "total": total,
+            "page": eff_page,
+            "page_size": page_size,
+            "total_pages": total_pages,
+        }
+    return items
+
+
+# ------------------------------------------------------------------
+# Connect RBAC Manifest & Member Sync (powered by annealing-connect SDK)
+# ------------------------------------------------------------------
+
+
+def _handle_connect_sdk_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ConnectNotConfiguredError):
+        return HTTPException(status_code=503, detail=exc.message)
+    if isinstance(exc, ConnectUpstreamError):
+        return HTTPException(status_code=502, detail=f"Annealing Connect upstream error: {exc.message}")
+    if isinstance(exc, ConnectAPIError):
+        return HTTPException(status_code=exc.status_code or 400, detail=exc.message)
+    return HTTPException(status_code=502, detail=str(exc))
+
+
+class ConnectMemberUpsertRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="Connect member role update", min_length=2, max_length=500)
+    roles: list[str] = Field(default_factory=list)
+    extra_permissions: list[str] = Field(default_factory=list)
+    denied_permissions: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectManifestSyncRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="Sync AstroHarbor RBAC manifest to Annealing Connect", min_length=2, max_length=500)
+    update_existing: bool = True
+
+
+@admin_router.get("/connect/catalog")
+async def admin_connect_catalog(
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+) -> dict[str, Any]:
+    declared = {
+        "permissions": [p.to_payload() for p in ASTRO_HARBOR_MANIFEST.permissions],
+        "roles": [r.to_payload() for r in ASTRO_HARBOR_MANIFEST.roles],
+    }
+    sdk = get_connect_client()
+    if not sdk.is_configured:
+        return {
+            "configured": False,
+            "issuer": settings.oidc_issuer,
+            "client_id": settings.oidc_client_id,
+            "declared_manifest": declared,
+            "remote_permissions": [],
+            "remote_roles": [],
+        }
+    try:
+        mgmt_tok = get_connect_mgmt_token()
+        remote_perms = await sdk.list_permissions(bearer_token=mgmt_tok)
+        remote_roles = await sdk.list_roles(bearer_token=mgmt_tok)
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+    return {
+        "configured": True,
+        "issuer": settings.oidc_issuer,
+        "client_id": settings.oidc_client_id,
+        "using_mgmt_token": bool(mgmt_tok),
+        "declared_manifest": declared,
+        "remote_permissions": remote_perms,
+        "remote_roles": remote_roles,
+    }
+
+
+@admin_router.post("/connect/sync-manifest")
+async def admin_connect_sync_manifest(
+    req: ConnectManifestSyncRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_MEMBERS_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    sdk = get_connect_client()
+    try:
+        report = await sdk.sync_manifest(
+            ASTRO_HARBOR_MANIFEST,
+            update_existing=req.update_existing,
+            bearer_token=get_connect_mgmt_token(),
+        )
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+
+    summary = report.to_dict()
+    audit = AdminAuditLog(
+        actor=actor,
+        action="connect_sync_manifest",
+        target_type="connect_app",
+        target_id=settings.oidc_client_id,
+        reason=req.reason.strip(),
+        before_json={},
+        after_json=summary,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+        "report": summary,
+    }
+
+
+@admin_router.get("/connect/users/search")
+async def admin_connect_search_users(
+    q: str = Query(default="", max_length=120),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_MEMBERS_MANAGE)),
+) -> dict[str, Any]:
+    sdk = get_connect_client()
+    try:
+        users = await sdk.search_users(q, bearer_token=get_connect_mgmt_token())
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+    return {"users": users}
+
+
+@admin_router.get("/connect/members")
+async def admin_connect_list_members(
+    q: str = Query(default="", max_length=120),
+    role: str = Query(default="", max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+) -> dict[str, Any]:
+    sdk = get_connect_client()
+    try:
+        return await sdk.list_members(
+            query=q,
+            role=role,
+            page=page,
+            page_size=page_size,
+            bearer_token=get_connect_mgmt_token(),
+        )
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+
+
+@admin_router.put("/connect/members/{user_identifier}")
+async def admin_connect_upsert_member(
+    user_identifier: str,
+    req: ConnectMemberUpsertRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_MEMBERS_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    sdk = get_connect_client()
+    try:
+        res = await sdk.upsert_member(
+            user_identifier,
+            roles=req.roles,
+            extra_permissions=req.extra_permissions,
+            denied_permissions=req.denied_permissions,
+            metadata=req.metadata,
+            bearer_token=get_connect_mgmt_token(),
+        )
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="connect_upsert_member",
+        target_type="connect_member",
+        target_id=str(res.get("username") or user_identifier)[:64],
+        reason=req.reason.strip(),
+        before_json={},
+        after_json={
+            "roles": res.get("appRoles", req.roles),
+            "extra_permissions": req.extra_permissions,
+            "denied_permissions": req.denied_permissions,
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        **res,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+# ------------------------------------------------------------------
+# Dynamic Review Pipeline & Rubrics Config (L0-L3 + L5 Paper Review)
+# ------------------------------------------------------------------
+
+
+class PipelineConfigUpdateRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    config: dict[str, Any]
+
+
+class PipelineConfigResetRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="Reset review pipeline config to defaults", min_length=2, max_length=500)
+
+
+@admin_router.get("/pipeline-config")
+async def admin_get_pipeline_config(
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    cfg, version, updated_by, updated_at = await get_active_pipeline_config(session)
+    return {
+        "key": "review_pipeline",
+        "version": version,
+        "updated_by": updated_by,
+        "updated_at": updated_at.isoformat() if updated_at else None,
+        "config": cfg,
+        "defaults": DEFAULT_REVIEW_PIPELINE_CONFIG,
+        "check_definitions": get_check_definitions(),
+    }
+
+
+@admin_router.put("/pipeline-config")
+async def admin_update_pipeline_config(
+    req: PipelineConfigUpdateRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    before, after, version, updated_at = await save_pipeline_config(session, req.config, actor=actor)
+    audit = AdminAuditLog(
+        actor=actor,
+        action="update_pipeline_config",
+        target_type="pipeline_config",
+        target_id="review_pipeline",
+        reason=req.reason.strip(),
+        before_json=before,
+        after_json=after,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "version": version,
+        "updated_by": actor,
+        "updated_at": updated_at.isoformat(),
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+        "config": after,
+    }
+
+
+@admin_router.post("/pipeline-config/reset")
+async def admin_reset_pipeline_config(
+    req: PipelineConfigResetRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    before, after, version, updated_at = await save_pipeline_config(
+        session, DEFAULT_REVIEW_PIPELINE_CONFIG, actor=actor
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="reset_pipeline_config",
+        target_type="pipeline_config",
+        target_id="review_pipeline",
+        reason=req.reason.strip(),
+        before_json=before,
+        after_json=after,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "version": version,
+        "updated_by": actor,
+        "updated_at": updated_at.isoformat(),
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+        "config": after,
+    }
+
+
+@admin_router.delete("/connect/members/{user_identifier}")
+async def admin_connect_remove_member(
+    user_identifier: str,
+    reason: str = Query(default="Removed platform membership via Admin Console", min_length=2, max_length=500),
+    actor_label: str | None = Query(default=None, alias="actor", max_length=64),
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_MEMBERS_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, actor_label)
+    sdk = get_connect_client()
+    try:
+        res = await sdk.remove_member(user_identifier, bearer_token=get_connect_mgmt_token())
+    except Exception as exc:
+        raise _handle_connect_sdk_error(exc) from exc
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="connect_remove_member",
+        target_type="connect_member",
+        target_id=user_identifier.strip()[:64],
+        reason=reason.strip(),
+        before_json={},
+        after_json={"removed": True},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        **res,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+# ------------------------------------------------------------------
+# Solve Detail, Author Rerun & Download, Teams & Users, CSV/JSON Export
+# ------------------------------------------------------------------
+
+
+class AuthorRerunRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(default="管理员手动重新触发出题评审", min_length=2, max_length=500)
+
+
+class AdminTeamAddMemberRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    identifier: str = Field(..., min_length=2, max_length=160)
+    reason: str = Field(default="管理员调整队伍成员", min_length=2, max_length=500)
+
+
+@admin_router.get("/submissions/{submission_id}")
+async def admin_get_solve_submission_detail(
+    submission_id: int,
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    sub = await session.get(Submission, submission_id)
+    if sub is None:
+        raise HTTPException(status_code=404, detail="Submission not found")
+    user = await session.get(User, sub.user_id)
+    team_map = await get_team_map_for_users(session)
+    tinfo = team_map.get(sub.user_id)
+    runs = (
+        await session.execute(
+            select(VerificationRun)
+            .where(VerificationRun.submission_id == sub.id)
+            .order_by(desc(VerificationRun.created_at), desc(VerificationRun.id))
+        )
+    ).scalars().all()
+
+    return {
+        "id": sub.id,
+        "user_id": sub.user_id,
+        "user_handle": user.handle if user else None,
+        "user_display_name": user.display_name if user else None,
+        "team_id": tinfo["team_id"] if tinfo and tinfo["team_id"] > 0 else None,
+        "team_name": tinfo["team_name"] if tinfo else None,
+        "track": sub.track,
+        "competition": sub.competition,
+        "submission_type": sub.submission_type,
+        "submission_mode": sub.submission_mode,
+        "model_name": sub.model_name,
+        "agent_harness": sub.agent_harness,
+        "model_provider": sub.model_provider,
+        "trust_tier": sub.trust_tier,
+        "status": sub.status,
+        "eval_state": sub.eval_state,
+        "public_reward": sub.public_reward,
+        "zero_reason": sub.zero_reason,
+        "counts_toward_quota": bool(sub.counts_toward_quota),
+        "content_sha256": sub.content_sha256,
+        "target_ids": sub.target_ids_json,
+        "verdict": sub.verdict_json,
+        "trace_attestation": sub.trace_attestation_json,
+        "created_at": sub.created_at.isoformat(),
+        "verification_runs": [
+            {
+                "id": r.id,
+                "sandbox_mode": r.sandbox_mode,
+                "l0_passed": bool(r.l0_passed),
+                "l1_score": r.l1_score,
+                "l2_flags": r.l2_flags,
+                "reward": r.reward_json,
+                "duration_sec": round(float(r.duration_sec or 0.0), 3),
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in runs
+        ],
+    }
+
+
+@admin_router.get("/task-authoring/submissions/{package_id}/package")
+async def admin_download_author_package(
+    package_id: int,
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> FileResponse:
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+    path = Path(pkg.package_uri)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Package file not found on disk")
+    return FileResponse(
+        path=str(path),
+        media_type="application/octet-stream",
+        filename=pkg.package_filename,
+        headers={"Cache-Control": "private, max-age=60"},
+    )
+
+
+@admin_router.post("/task-authoring/submissions/{package_id}/rerun")
+async def admin_rerun_author_submission(
+    package_id: int,
+    req: AuthorRerunRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_OVERRIDE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+    if not Path(pkg.package_uri).is_file():
+        raise HTTPException(status_code=404, detail="原始出题包文件不存在，无法重评")
+
+    before = {"status": pkg.status, "score": pkg.score, "grade": pkg.grade, "passed": pkg.passed}
+    pkg.status = "QUEUED"
+    pkg.error_message = None
+    if isinstance(pkg.review_json, dict) and "_internal_ci_dispatched" in pkg.review_json:
+        cleaned = dict(pkg.review_json)
+        cleaned.pop("_internal_ci_dispatched", None)
+        pkg.review_json = cleaned
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="rerun_author_review",
+        target_type="task_package_submission",
+        target_id=str(pkg.id),
+        reason=req.reason.strip(),
+        before_json=before,
+        after_json={"status": "QUEUED"},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+
+    asyncio.create_task(run_task_package_review(pkg.id, force=True))
+    return {
+        "ok": True,
+        "package_id": pkg.id,
+        "status": "QUEUED",
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+async def _backfill_all_legacy_registrations(session: AsyncSession) -> None:
+    """Ensure any legacy TeamRegistration without a formal Team is upgraded cleanly."""
+    legacy_regs = (await session.execute(select(TeamRegistration))).scalars().all()
+    if not legacy_regs:
+        return
+    existing_uids = set((await session.execute(select(TeamMember.user_id))).scalars().all())
+    for reg in legacy_regs:
+        if reg.user_id not in existing_uids:
+            await ensure_team_backfilled_for_user(session, reg.user_id)
+            existing_uids.add(reg.user_id)
+
+
+@admin_router.get("/teams")
+async def admin_list_teams(
+    q: str | None = Query(default=None, max_length=120),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    await _backfill_all_legacy_registrations(session)
+
+    all_teams = (await session.execute(select(Team).order_by(desc(Team.updated_at), desc(Team.id)))).scalars().all()
+    serialized: list[dict[str, Any]] = []
+    # Preload submission counts & best scores per user
+    solve_rows = (
+        await session.execute(select(Submission.user_id, Submission.status, Submission.public_reward))
+    ).all()
+    solve_stats: dict[int, tuple[int, float]] = {}
+    for uid, st, rew in solve_rows:
+        cnt, best = solve_stats.get(uid, (0, 0.0))
+        val = float(rew or 0.0) if st == "VERIFIED" else 0.0
+        solve_stats[uid] = (cnt + 1, max(best, val))
+
+    author_rows = (
+        await session.execute(select(TaskPackageSubmission.user_id, TaskPackageSubmission.score))
+    ).all()
+    author_counts: dict[int, int] = {}
+    for uid, _ in author_rows:
+        author_counts[uid] = author_counts.get(uid, 0) + 1
+
+    needle = (q or "").strip().lower()
+    for t in all_teams:
+        item = await serialize_team(session, t, include_invite_code=True)
+        member_uids = [int(m["user_id"]) for m in item["members"]]
+        team_solves = sum(solve_stats.get(uid, (0, 0.0))[0] for uid in member_uids)
+        team_best = max((solve_stats.get(uid, (0, 0.0))[1] for uid in member_uids), default=0.0)
+        team_authors = sum(author_counts.get(uid, 0) for uid in member_uids)
+        item["solve_submissions_count"] = team_solves
+        item["best_solve_reward"] = round(team_best, 4)
+        item["author_submissions_count"] = team_authors
+        if needle:
+            hay = " ".join(
+                [
+                    str(item["id"]),
+                    item["name"],
+                    item["invite_code"] or "",
+                    item["affiliation"],
+                    item["members_note"],
+                    " ".join(f"{m['handle']} {m['display_name']} {m.get('email') or ''}" for m in item["members"]),
+                ]
+            ).lower()
+            if needle not in hay:
+                continue
+        serialized.append(item)
+
+    total = len(serialized)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    eff_page = min(page, total_pages)
+    start = (eff_page - 1) * page_size
+    return {
+        "items": serialized[start : start + page_size],
+        "total": total,
+        "page": eff_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
+@admin_router.post("/teams/{team_id}/members")
+async def admin_add_team_member(
+    team_id: int,
+    req: AdminTeamAddMemberRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_OVERRIDE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    team = await session.get(Team, team_id)
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+    added = await add_member_to_team(session, team, req.identifier)
+    audit = AdminAuditLog(
+        actor=actor,
+        action="admin_add_team_member",
+        target_type="team",
+        target_id=str(team.id),
+        reason=req.reason.strip(),
+        before_json={},
+        after_json={"added_user_id": added.id, "handle": added.handle, "team_name": team.name},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "team": await serialize_team(session, team, include_invite_code=True),
+        "actor": actor,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.delete("/teams/{team_id}/members/{target_user_id}")
+async def admin_remove_team_member(
+    team_id: int,
+    target_user_id: int,
+    reason: str = Query(default="管理员移出队伍成员", min_length=2, max_length=500),
+    actor_label: str | None = Query(default=None, alias="actor", max_length=64),
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_OVERRIDE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, actor_label)
+    team = await session.get(Team, team_id)
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+    team_name = team.name
+    res = await remove_member_from_team(session, team, target_user_id, allow_captain_disband=True)
+    audit = AdminAuditLog(
+        actor=actor,
+        action="admin_remove_team_member",
+        target_type="team",
+        target_id=str(team_id),
+        reason=reason.strip(),
+        before_json={"team_name": team_name, "user_id": target_user_id},
+        after_json=res,
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {"ok": True, **res, "actor": actor, "audit_id": audit.id}
+
+
+@admin_router.get("/users")
+async def admin_list_users(
+    q: str | None = Query(default=None, max_length=120),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    stmt = select(User).order_by(desc(User.created_at), desc(User.id))
+    count_stmt = select(func.count(User.id)).select_from(User)
+    if q and q.strip():
+        needle = f"%{q.strip()}%"
+        conds = [
+            User.handle.ilike(needle),
+            User.display_name.ilike(needle),
+            User.email.ilike(needle),
+            User.role.ilike(needle),
+        ]
+        if q.strip().lstrip("#").isdigit():
+            conds.append(User.id == int(q.strip().lstrip("#")))
+        clause = or_(*conds)
+        stmt = stmt.where(clause)
+        count_stmt = count_stmt.where(clause)
+
+    total = int((await session.execute(count_stmt)).scalar() or 0)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    eff_page = min(page, total_pages)
+    users = (await session.execute(stmt.offset((eff_page - 1) * page_size).limit(page_size))).scalars().all()
+    uids = [u.id for u in users]
+
+    team_map = await get_team_map_for_users(session)
+    latest_consents: dict[int, UserAgreementConsent] = {}
+    if uids:
+        consent_rows = (
+            await session.execute(
+                select(UserAgreementConsent)
+                .where(UserAgreementConsent.user_id.in_(uids))
+                .order_by(desc(UserAgreementConsent.confirmed_at), desc(UserAgreementConsent.id))
+            )
+        ).scalars().all()
+        for c in consent_rows:
+            if c.user_id not in latest_consents:
+                latest_consents[c.user_id] = c
+
+    solve_counts: dict[int, int] = {}
+    author_counts: dict[int, int] = {}
+    if uids:
+        for uid, cnt in (
+            await session.execute(
+                select(Submission.user_id, func.count(Submission.id))
+                .where(Submission.user_id.in_(uids))
+                .group_by(Submission.user_id)
+            )
+        ).all():
+            solve_counts[int(uid)] = int(cnt)
+        for uid, cnt in (
+            await session.execute(
+                select(TaskPackageSubmission.user_id, func.count(TaskPackageSubmission.id))
+                .where(TaskPackageSubmission.user_id.in_(uids))
+                .group_by(TaskPackageSubmission.user_id)
+            )
+        ).all():
+            author_counts[int(uid)] = int(cnt)
+
+    items = []
+    for u in users:
+        tinfo = team_map.get(u.id)
+        cons = latest_consents.get(u.id)
+        items.append(
+            {
+                "id": u.id,
+                "handle": u.handle,
+                "display_name": u.display_name,
+                "email": u.email,
+                "role": u.role,
+                "connect_linked": bool(u.connect_sub),
+                "team_id": tinfo["team_id"] if tinfo and tinfo["team_id"] > 0 else None,
+                "team_name": tinfo["team_name"] if tinfo else None,
+                "team_role": tinfo["role"] if tinfo else None,
+                "agreement_accepted": bool(cons and cons.accepted_terms_and_privacy),
+                "agreement_version": cons.agreement_version if cons else None,
+                "agreement_confirmed_at": cons.confirmed_at.isoformat() if cons and cons.confirmed_at else None,
+                "solve_count": solve_counts.get(u.id, 0),
+                "author_count": author_counts.get(u.id, 0),
+                "created_at": u.created_at.isoformat() if u.created_at else None,
+            }
+        )
+
+    return {
+        "items": items,
+        "total": total,
+        "page": eff_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
+def _rows_to_csv(columns: list[str], rows: list[dict[str, Any]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=columns, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        flat: dict[str, Any] = {}
+        for col in columns:
+            val = row.get(col)
+            if isinstance(val, (dict, list)):
+                flat[col] = json.dumps(val, ensure_ascii=False)
+            elif val is None:
+                flat[col] = ""
+            else:
+                flat[col] = val
+        writer.writerow(flat)
+    # UTF-8 with BOM so Excel on Windows opens Chinese text cleanly
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+@admin_router.get("/export/{dataset}")
+async def admin_export_dataset(
+    dataset: str,
+    fmt: str = Query(default="csv", pattern="^(csv|json)$"),
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    ds = dataset.strip().lower()
+    if ds == "audit" and not principal.capabilities.get("can_view_audit"):
+        raise HTTPException(status_code=403, detail="Missing permission: admin:audit:read")
+
+    rows: list[dict[str, Any]] = []
+    columns: list[str] = []
+    team_map = await get_team_map_for_users(session)
+
+    if ds == "submissions":
+        columns = [
+            "id", "user_handle", "team_name", "track", "competition", "model_name",
+            "agent_harness", "trust_tier", "status", "eval_state", "public_reward", "zero_reason", "created_at",
+        ]
+        res = (
+            await session.execute(
+                select(Submission, User.handle)
+                .outerjoin(User, User.id == Submission.user_id)
+                .order_by(desc(Submission.created_at))
+                .limit(5000)
+            )
+        ).all()
+        for r, handle in res:
+            tinfo = team_map.get(r.user_id)
+            rows.append({
+                "id": r.id,
+                "user_handle": handle or f"uid:{r.user_id}",
+                "team_name": tinfo["team_name"] if tinfo else "",
+                "track": r.track,
+                "competition": r.competition or "",
+                "model_name": r.model_name or "",
+                "agent_harness": r.agent_harness or "",
+                "trust_tier": r.trust_tier or "",
+                "status": r.status,
+                "eval_state": r.eval_state,
+                "public_reward": r.public_reward,
+                "zero_reason": r.zero_reason or "",
+                "created_at": r.created_at.isoformat(),
+            })
+    elif ds == "author":
+        columns = [
+            "id", "user_handle", "team_name", "title", "task_slug", "target_track",
+            "status", "score", "grade", "passed", "package_filename", "created_at", "reviewed_at",
+        ]
+        res = (
+            await session.execute(
+                select(TaskPackageSubmission, User.handle)
+                .outerjoin(User, User.id == TaskPackageSubmission.user_id)
+                .order_by(desc(TaskPackageSubmission.created_at))
+                .limit(5000)
+            )
+        ).all()
+        for r, handle in res:
+            tinfo = team_map.get(r.user_id)
+            rows.append({
+                "id": r.id,
+                "user_handle": handle or f"uid:{r.user_id}",
+                "team_name": tinfo["team_name"] if tinfo else "",
+                "title": r.title,
+                "task_slug": r.task_slug,
+                "target_track": r.target_track,
+                "status": r.status,
+                "score": r.score,
+                "grade": r.grade,
+                "passed": r.passed,
+                "package_filename": r.package_filename,
+                "created_at": r.created_at.isoformat(),
+                "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else "",
+            })
+    elif ds == "teams":
+        await _backfill_all_legacy_registrations(session)
+        columns = [
+            "id", "name", "invite_code", "affiliation", "member_count", "member_handles",
+            "selected_tracks", "starter_task_choice", "members_note", "created_at",
+        ]
+        teams = (await session.execute(select(Team).order_by(desc(Team.created_at)))).scalars().all()
+        for t in teams:
+            s = await serialize_team(session, t, include_invite_code=True)
+            rows.append({
+                "id": s["id"],
+                "name": s["name"],
+                "invite_code": s["invite_code"],
+                "affiliation": s["affiliation"],
+                "member_count": s["member_count"],
+                "member_handles": ", ".join(f"@{m['handle']}({m['role']})" for m in s["members"]),
+                "selected_tracks": ", ".join(s["selected_track_labels_zh"]),
+                "starter_task_choice": s["starter_task_label_zh"],
+                "members_note": s["members_note"],
+                "created_at": s["created_at"],
+            })
+    elif ds == "users":
+        columns = [
+            "id", "handle", "display_name", "email", "role", "team_name", "team_role",
+            "agreement_accepted", "agreement_version", "created_at",
+        ]
+        all_users = (await session.execute(select(User).order_by(desc(User.created_at)).limit(5000))).scalars().all()
+        consents = (
+            await session.execute(select(UserAgreementConsent).order_by(desc(UserAgreementConsent.confirmed_at)))
+        ).scalars().all()
+        latest_c: dict[int, UserAgreementConsent] = {}
+        for c in consents:
+            if c.user_id not in latest_c:
+                latest_c[c.user_id] = c
+        for u in all_users:
+            tinfo = team_map.get(u.id)
+            cons = latest_c.get(u.id)
+            rows.append({
+                "id": u.id,
+                "handle": u.handle,
+                "display_name": u.display_name,
+                "email": u.email or "",
+                "role": u.role,
+                "team_name": tinfo["team_name"] if tinfo else "",
+                "team_role": tinfo["role"] if tinfo else "",
+                "agreement_accepted": bool(cons and cons.accepted_terms_and_privacy),
+                "agreement_version": cons.agreement_version if cons else "",
+                "created_at": u.created_at.isoformat() if u.created_at else "",
+            })
+    elif ds == "audit":
+        columns = ["id", "actor", "action", "target_type", "target_id", "reason", "before", "after", "created_at"]
+        logs = (
+            await session.execute(select(AdminAuditLog).order_by(desc(AdminAuditLog.created_at)).limit(5000))
+        ).scalars().all()
+        for r in logs:
+            rows.append({
+                "id": r.id,
+                "actor": r.actor,
+                "action": r.action,
+                "target_type": r.target_type,
+                "target_id": r.target_id,
+                "reason": r.reason,
+                "before": r.before_json,
+                "after": r.after_json,
+                "created_at": r.created_at.isoformat(),
+            })
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported export dataset")
+
+    stamp = utcnow().strftime("%Y%m%d_%H%M%S")
+    if fmt == "json":
+        payload = json.dumps({"dataset": ds, "count": len(rows), "items": rows}, ensure_ascii=False, indent=2).encode("utf-8")
+        return Response(
+            content=payload,
+            media_type="application/json; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="astro_{ds}_{stamp}.json"'},
+        )
+    return Response(
+        content=_rows_to_csv(columns, rows),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="astro_{ds}_{stamp}.csv"'},
+    )

@@ -1,0 +1,504 @@
+"""Task-authoring track API: minimal package, upload, async review pipeline, scores, CLI downloads."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+import secrets
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from sqlalchemy import desc, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.app.api.v1.deps import get_current_user, get_optional_user, require_connect_permission
+from backend.app.config import settings
+from backend.app.db import session as db_session
+from backend.app.db.models import TaskPackageSubmission, User, utcnow
+from backend.app.db.session import get_session
+from backend.app.services.agreements import require_user_agreement_confirmed
+from backend.app.services.connect_auth import (
+    check_connect_authz,
+    has_connect_admin_capability,
+    is_connect_configured,
+)
+from backend.app.services.pipeline_config import get_active_pipeline_config
+from backend.app.services.teams import get_team_map_for_users
+from backend.app.services.rate_limit import client_ip, enforce_rate_limit
+from backend.app.services.storage import LocalArtifactStore
+from backend.app.services.task_authoring import (
+    ALLOWED_TARGET_TRACKS,
+    HARBOR_WHEEL_FILENAME,
+    build_agent_prompt,
+    build_minimal_zip,
+    build_spec_payload,
+    extract_package_files,
+    get_minimal_files,
+    review_task_package,
+)
+from backend.app.services.task_ci_intake import push_task_package_to_ci
+
+router = APIRouter(prefix="/api/v1")
+_store = LocalArtifactStore(settings.artifacts_dir)
+_WHEEL_PATH = Path(__file__).resolve().parents[2] / "static_cli" / HARBOR_WHEEL_FILENAME
+
+
+def _origin_from_request(request: Request) -> str:
+    fwd_host = request.headers.get("x-forwarded-host") or ""
+    fwd_proto = request.headers.get("x-forwarded-proto") or "https"
+    if fwd_host:
+        return f"{fwd_proto}://{fwd_host}"
+    host = request.headers.get("host")
+    if host:
+        return f"{request.url.scheme}://{host}"
+    return "https://astro.deltae.tech"
+
+
+def _iso(dt: datetime | None) -> str | None:
+    return dt.isoformat() if dt is not None else None
+
+
+def _serialize_package(
+    pkg: TaskPackageSubmission,
+    author: User | None = None,
+    viewer: User | None = None,
+    *,
+    include_review: bool = True,
+    team_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    raw_review = pkg.review_json if isinstance(pkg.review_json, dict) else {}
+    review = {k: v for k, v in raw_review.items() if not str(k).startswith("_")}
+    if include_review:
+        review_payload: dict[str, Any] = review
+    else:
+        review_payload = {
+            k: review.get(k)
+            for k in ("schema_version", "score", "grade", "passed", "critical_ok", "summary", "stages")
+            if k in review
+        }
+    can_download = bool(viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"}))
+    return {
+        "id": pkg.id,
+        "user_id": pkg.user_id,
+        "author": {
+            "handle": author.handle if author else None,
+            "display_name": author.display_name if author else None,
+        }
+        if author
+        else None,
+        "team_id": team_info["team_id"] if team_info and team_info["team_id"] > 0 else None,
+        "team_name": team_info["team_name"] if team_info else None,
+        "title": pkg.title,
+        "task_slug": pkg.task_slug,
+        "target_track": pkg.target_track,
+        "description": pkg.description or "",
+        "package_filename": pkg.package_filename,
+        "package_bytes": pkg.package_bytes,
+        "package_sha256": pkg.package_sha256,
+        "status": pkg.status,
+        "score": round(float(pkg.score or 0.0), 2),
+        "grade": pkg.grade,
+        "passed": bool(pkg.passed),
+        "error_message": pkg.error_message,
+        "created_at": _iso(pkg.created_at),
+        "reviewed_at": _iso(pkg.reviewed_at),
+        "review": review_payload,
+        "can_download": can_download,
+        "download_url": f"/api/v1/task-authoring/submissions/{pkg.id}/package",
+    }
+
+
+_logger = logging.getLogger(__name__)
+
+
+async def run_task_package_review(package_id: int, *, force: bool = False) -> None:
+    """Background queue job: run static preflight, then dispatch to internal sandbox CI."""
+    async with db_session.AsyncSessionLocal() as session:
+        pkg = await session.get(TaskPackageSubmission, package_id)
+        if pkg is None:
+            return
+        existing_review = pkg.review_json if isinstance(pkg.review_json, dict) else {}
+        if not force and pkg.status == "RUNNING" and existing_review.get("_internal_ci_dispatched"):
+            return
+        pkg.status = "RUNNING"
+        pkg.error_message = None
+        await session.commit()
+        try:
+            path = Path(pkg.package_uri)
+            data = path.read_bytes()
+            pipe_cfg, pipe_ver, _, _ = await get_active_pipeline_config(session)
+            review = review_task_package(
+                data,
+                pkg.package_filename,
+                max_bytes=settings.max_upload_bytes,
+                pipeline_config=pipe_cfg,
+                config_version=pipe_ver,
+            )
+
+            if settings.task_ci_enabled and review.get("critical_ok"):
+                files, _ = extract_package_files(data, pkg.package_filename)
+                callback_url = f"{settings.public_base_url.rstrip('/')}/api/v1/internal/task-authoring/ci-callback"
+                await asyncio.to_thread(
+                    push_task_package_to_ci,
+                    repo_url=settings.task_ci_repo_url,
+                    git_user=settings.task_ci_git_user,
+                    git_token=settings.task_ci_git_token,
+                    callback_url=callback_url,
+                    package_id=pkg.id,
+                    task_slug=pkg.task_slug,
+                    target_track=pkg.target_track,
+                    title=pkg.title,
+                    package_sha256=pkg.package_sha256,
+                    files=files,
+                    pipeline_config=pipe_cfg,
+                    pipeline_config_version=pipe_ver,
+                )
+                pending_review = dict(review)
+                pending_review["summary"] = "静态预检通过，正在进行沙箱动态质检与评分，请稍后刷新状态。"
+                pending_review["_internal_ci_dispatched"] = True
+                pkg.review_json = pending_review
+                pkg.status = "RUNNING"
+                pkg.error_message = None
+            else:
+                pkg.review_json = review
+                pkg.score = float(review.get("score") or 0.0)
+                pkg.grade = str(review.get("grade") or "D")
+                pkg.passed = bool(review.get("passed"))
+                pkg.status = "COMPLETED"
+                pkg.error_message = None
+                pkg.reviewed_at = utcnow()
+        except Exception as exc:  # pragma: no cover - defensive persistence
+            _logger.exception("Task package #%s review/dispatch failed", package_id)
+            pkg.status = "FAILED"
+            pkg.error_message = "题目质检调度失败，请稍后重试" if settings.task_ci_enabled else str(exc)[:500]
+            pkg.reviewed_at = utcnow()
+        await session.commit()
+
+
+@router.get("/task-authoring/spec")
+async def task_authoring_spec(request: Request) -> dict[str, Any]:
+    return build_spec_payload(_origin_from_request(request))
+
+
+@router.get("/task-authoring/prompt", response_class=PlainTextResponse)
+async def task_authoring_prompt(request: Request) -> str:
+    return build_agent_prompt(_origin_from_request(request))
+
+
+@router.get("/task-authoring/minimal")
+async def task_authoring_minimal() -> dict[str, Any]:
+    files = get_minimal_files()
+    return {
+        "task_id": "minimal-astro-task",
+        "filename": "minimal-task-package.zip",
+        "files": [{"path": k, "content": v} for k, v in files.items()],
+        "download_url": "/api/v1/task-authoring/minimal.zip",
+    }
+
+
+@router.get("/task-authoring/minimal.zip")
+async def task_authoring_minimal_zip() -> Response:
+    data = build_minimal_zip()
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="minimal-task-package.zip"',
+            "Cache-Control": "public, max-age=300",
+        },
+    )
+
+
+@router.get("/task-authoring/harbor-cli")
+async def task_authoring_harbor_cli() -> FileResponse:
+    if not _WHEEL_PATH.is_file():
+        raise HTTPException(status_code=404, detail="Harbor CLI wheel not found")
+    return FileResponse(
+        path=str(_WHEEL_PATH),
+        media_type="application/octet-stream",
+        filename=HARBOR_WHEEL_FILENAME,
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
+@router.post("/task-authoring/submissions")
+async def create_task_package_submission(
+    request: Request,
+    user: User = Depends(require_connect_permission("competition:submit", required_scope="competition:submit")),
+    session: AsyncSession = Depends(get_session),
+) -> Any:
+    await require_user_agreement_confirmed(session, user)
+    enforce_rate_limit(f"task_upload:{user.id}", limit=20, window_sec=3600)
+    enforce_rate_limit(f"task_upload_ip:{client_ip(request)}", limit=60, window_sec=3600)
+    ctype = (request.headers.get("content-type") or "").lower()
+    if "multipart/form-data" not in ctype and "application/x-www-form-urlencoded" not in ctype:
+        raise HTTPException(status_code=400, detail="Upload must use multipart/form-data with package_file")
+
+    form = await request.form()
+    package_file = form.get("package_file")
+    if package_file is None or not hasattr(package_file, "read"):
+        raise HTTPException(status_code=400, detail="Missing package_file")
+
+    title = str(form.get("title") or "").strip()
+    if not (2 <= len(title) <= 200):
+        raise HTTPException(status_code=400, detail="title must be 2-200 characters")
+    target_track = str(form.get("target_track") or "new-track").strip()
+    if target_track not in ALLOWED_TARGET_TRACKS:
+        raise HTTPException(status_code=400, detail=f"Invalid target_track; allowed: {', '.join(ALLOWED_TARGET_TRACKS)}")
+    description = str(form.get("description") or "").strip()
+    if len(description) > 2000:
+        raise HTTPException(status_code=400, detail="description must be <= 2000 characters")
+
+    raw_filename = str(getattr(package_file, "filename", "") or "package.zip").strip()
+    base_filename = Path(raw_filename.replace("\\", "/")).name
+    if not base_filename.lower().endswith((".zip", ".tar.gz", ".tgz")):
+        raise HTTPException(status_code=400, detail="package_file must be .zip, .tar.gz, or .tgz")
+    data = await package_file.read(settings.max_upload_bytes + 1)
+    if len(data) > settings.max_upload_bytes:
+        raise HTTPException(status_code=413, detail="Task package exceeds 10 MB upload limit")
+    if not data:
+        raise HTTPException(status_code=400, detail="Task package is empty")
+
+    safe_filename = re.sub(r"[^A-Za-z0-9._-]+", "_", base_filename)[:100] or "package.zip"
+    if not safe_filename.lower().endswith((".zip", ".tar.gz", ".tgz")):
+        safe_filename += ".zip"
+    saved_path = _store.save_bytes(
+        f"task_authoring/{user.id}_{secrets.token_hex(6)}_{safe_filename}",
+        data,
+    )
+
+    raw_slug = str(form.get("task_slug") or "").strip().lower()
+    slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug).strip("-")[:64]
+    if not slug:
+        slug = f"task-{secrets.token_hex(3)}"
+
+    sha256 = hashlib.sha256(data).hexdigest()
+    pkg = TaskPackageSubmission(
+        user_id=user.id,
+        title=title,
+        task_slug=slug,
+        target_track=target_track,
+        description=description,
+        package_filename=base_filename[:200],
+        package_uri=str(saved_path),
+        package_bytes=len(data),
+        package_sha256=sha256,
+        status="QUEUED",
+        score=0.0,
+        grade="D",
+        passed=False,
+    )
+    session.add(pkg)
+    await session.commit()
+    await session.refresh(pkg)
+
+    queue = request.app.state.task_queue
+    await queue.enqueue(lambda pid=pkg.id: run_task_package_review(pid))
+
+    payload = {
+        "submission_id": pkg.id,
+        "id": pkg.id,
+        "status": pkg.status,
+        "task_slug": pkg.task_slug,
+        "target_track": pkg.target_track,
+        "package_sha256": sha256,
+        "poll_url": f"/api/v1/task-authoring/submissions/{pkg.id}",
+    }
+    return JSONResponse(status_code=202, content=payload)
+
+
+@router.get("/task-authoring/submissions")
+async def list_task_package_submissions(
+    request: Request,
+    viewer: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    rows = (
+        await session.execute(
+            select(TaskPackageSubmission, User)
+            .join(User, User.id == TaskPackageSubmission.user_id, isouter=True)
+            .order_by(desc(TaskPackageSubmission.created_at))
+            .limit(60)
+        )
+    ).all()
+    team_map = await get_team_map_for_users(session)
+    mine = sum(1 for pkg, _ in rows if viewer is not None and pkg.user_id == viewer.id)
+    return {
+        "authenticated": viewer is not None,
+        "count": len(rows),
+        "mine_count": mine,
+        "submissions": [
+            _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
+            for pkg, author in rows
+        ],
+    }
+
+
+@router.get("/task-authoring/leaderboard")
+async def task_authoring_leaderboard(
+    viewer: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    rows = (
+        await session.execute(
+            select(TaskPackageSubmission, User)
+            .join(User, User.id == TaskPackageSubmission.user_id, isouter=True)
+            .where(TaskPackageSubmission.status == "COMPLETED")
+            .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
+            .limit(50)
+        )
+    ).all()
+    team_map = await get_team_map_for_users(session)
+    return {
+        "count": len(rows),
+        "leaderboard": [
+            _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
+            for pkg, author in rows
+        ],
+    }
+
+
+@router.get("/task-authoring/submissions/{package_id}")
+async def get_task_package_submission(
+    package_id: int,
+    viewer: User | None = Depends(get_optional_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+    author = await session.get(User, pkg.user_id)
+    return _serialize_package(pkg, author, viewer, include_review=True)
+
+
+@router.get("/task-authoring/submissions/{package_id}/package")
+async def download_task_package(
+    package_id: int,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> FileResponse:
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+    can_download = user.id == pkg.user_id or user.role in {"admin", "expert"}
+    if not can_download and user.connect_sub and is_connect_configured():
+        pdp_status, pdp_body = await check_connect_authz(
+            user_id=user.connect_sub,
+            permissions=["admin:read"],
+            mode="any",
+        )
+        if pdp_status == 200:
+            can_download = has_connect_admin_capability(
+                "admin:read",
+                app_permissions=list(pdp_body.get("appPermissions") or []),
+                app_denied_permissions=list(pdp_body.get("deniedPermissions") or []),
+                app_roles=list(pdp_body.get("appRoles") or []),
+                global_roles=list(pdp_body.get("globalRoles") or []),
+                token_scoped=bool(pdp_body.get("tokenScoped", False)),
+                allow_admin_role_fallback=settings.admin_allow_connect_admin_role,
+            )
+    if not can_download:
+        raise HTTPException(status_code=403, detail="Only the submitter or an authorized reviewer/admin can download this package")
+    path = Path(pkg.package_uri)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Package file not found on disk")
+    return FileResponse(
+        path=str(path),
+        media_type="application/octet-stream",
+        filename=pkg.package_filename,
+        headers={"Cache-Control": "private, max-age=60"},
+    )
+
+
+_ALLOWED_REVIEW_KEYS = {
+    "schema_version",
+    "mode",
+    "score",
+    "grade",
+    "passed",
+    "critical_ok",
+    "summary",
+    "stages",
+    "checks",
+    "dynamic_eval",
+    "scientific_review",
+}
+
+
+class InternalCICallbackPayload(BaseModel):
+    package_id: int
+    status: str = Field(..., pattern="^(RUNNING|COMPLETED|FAILED)$")
+    score: float | None = None
+    grade: str | None = None
+    passed: bool | None = None
+    stage: str | None = None
+    message: str | None = None
+    error_message: str | None = None
+    review: dict[str, Any] | None = None
+
+
+@router.post("/internal/task-authoring/ci-callback", include_in_schema=False)
+async def internal_task_authoring_ci_callback(
+    payload: InternalCICallbackPayload,
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    expected = (settings.internal_ci_token or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Internal CI callback token not configured")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    provided = authorization.removeprefix("Bearer ").strip()
+    if not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid bearer token")
+
+    pkg = await session.get(TaskPackageSubmission, payload.package_id)
+    if pkg is None:
+        raise HTTPException(status_code=404, detail="Task package submission not found")
+
+    if payload.status == "RUNNING":
+        if pkg.status in {"QUEUED", "RUNNING"}:
+            cur = dict(pkg.review_json) if isinstance(pkg.review_json, dict) else {}
+            if payload.message:
+                cur["summary"] = payload.message[:300]
+            cur["_internal_ci_dispatched"] = True
+            pkg.review_json = cur
+            pkg.status = "RUNNING"
+    elif payload.status == "COMPLETED":
+        sanitized_review = (
+            {k: v for k, v in payload.review.items() if k in _ALLOWED_REVIEW_KEYS}
+            if isinstance(payload.review, dict)
+            else {}
+        )
+        pkg.review_json = sanitized_review
+        pkg.score = float(
+            payload.score
+            if payload.score is not None
+            else sanitized_review.get("score") or 0.0
+        )
+        pkg.grade = str(
+            payload.grade
+            if payload.grade is not None
+            else sanitized_review.get("grade") or "D"
+        )[:4]
+        pkg.passed = bool(
+            payload.passed
+            if payload.passed is not None
+            else sanitized_review.get("passed", False)
+        )
+        pkg.status = "COMPLETED"
+        pkg.error_message = None
+        pkg.reviewed_at = utcnow()
+    else:
+        pkg.status = "FAILED"
+        pkg.error_message = (payload.error_message or "沙箱质检失败")[:500]
+        pkg.reviewed_at = utcnow()
+
+    await session.commit()
+    return {"ok": True, "package_id": pkg.id, "status": pkg.status, "score": pkg.score, "grade": pkg.grade}

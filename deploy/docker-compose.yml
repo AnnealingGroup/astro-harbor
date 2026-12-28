@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: astro
+      POSTGRES_PASSWORD: astro_dev_password
+      POSTGRES_DB: astro_harbor
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U astro -d astro_harbor"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    environment:
+      ASTRO_DATABASE_URL: postgresql+asyncpg://astro:astro_dev_password@postgres:5432/astro_harbor
+      ASTRO_REDIS_URL: redis://redis:6379/0
+      ASTRO_PREFER_DOCKER_SANDBOX: "false"
+      ASTRO_ENABLE_DEMO_ROLE_SWITCH: "true"
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../data_registry:/app/data_registry:ro
+      - astro_artifacts:/app/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  pg_data:
+  astro_artifacts:
+

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 350" width="1280" height="350">
+  <defs>
+    <linearGradient id="finBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#050608"/>
+      <stop offset="65%" stop-color="#080B12"/>
+      <stop offset="100%" stop-color="#0C101B"/>
+    </linearGradient>
+    <linearGradient id="railGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#E8C682" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#E04F3A" stop-opacity="0.70"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="350" rx="24" fill="url(#finBg)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+  <circle cx="539.9" cy="78.5" r="1.16" fill="#FFFFFF" fill-opacity="0.45"/><circle cx="450.5" cy="279.7" r="0.61" fill="#FFFFFF" fill-opacity="0.16"/><circle cx="820.4" cy="298.9" r="0.66" fill="#FFFFFF" fill-opacity="0.25"/><circle cx="378.0" cy="128.7" r="0.65" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="75.8" cy="139.0" r="1.09" fill="#FFFFFF" fill-opacity="0.26"/><circle cx="877.7" cy="64.5" r="0.58" fill="#FFFFFF" fill-opacity="0.22"/><circle cx="347.3" cy="306.8" r="0.79" fill="#FFFFFF" fill-opacity="0.42"/><circle cx="525.2" cy="70.6" r="0.83" fill="#FFFFFF" fill-opacity="0.27"/><circle cx="920.4" cy="283.5" r="0.97" fill="#FFFFFF" fill-opacity="0.29"/><circle cx="1084.1" cy="47.2" r="1.03" fill="#FFFFFF" fill-opacity="0.18"/><circle cx="48.5" cy="104.2" r="0.84" fill="#FFFFFF" fill-opacity="0.31"/><circle cx="573.4" cy="275.1" r="0.64" fill="#FFFFFF" fill-opacity="0.34"/><circle cx="1086.0" cy="209.4" r="0.81" fill="#FFFFFF" fill-opacity="0.17"/><circle cx="1098.0" cy="190.2" r="1.17" fill="#FFFFFF" fill-opacity="0.45"/><circle cx="1231.7" cy="235.0" r="0.48" fill="#FFFFFF" fill-opacity="0.25"/><circle cx="184.4" cy="267.6" r="0.99" fill="#FFFFFF" fill-opacity="0.14"/><circle cx="410.9" cy="20.4" r="1.21" fill="#FFFFFF" fill-opacity="0.34"/><circle cx="45.9" cy="186.1" r="1.13" fill="#FFFFFF" fill-opacity="0.32"/><circle cx="172.1" cy="304.8" r="0.70" fill="#FFFFFF" fill-opacity="0.23"/><circle cx="1149.3" cy="198.3" r="1.06" fill="#FFFFFF" fill-opacity="0.20"/><circle cx="654.9" cy="116.7" r="0.94" fill="#FFFFFF" fill-opacity="0.32"/><circle cx="406.0" cy="228.1" r="1.12" fill="#FFFFFF" fill-opacity="0.45"/><circle cx="1048.9" cy="61.2" r="1.23" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="1061.5" cy="64.5" r="1.24" fill="#FFFFFF" fill-opacity="0.43"/><circle cx="684.8" cy="96.1" r="0.87" fill="#FFFFFF" fill-opacity="0.35"/><circle cx="228.5" cy="212.0" r="0.81" fill="#FFFFFF" fill-opacity="0.31"/><circle cx="1230.5" cy="287.7" r="1.05" fill="#FFFFFF" fill-opacity="0.17"/><circle cx="1196.4" cy="209.9" r="0.85" fill="#FFFFFF" fill-opacity="0.31"/><circle cx="885.7" cy="237.8" r="0.70" fill="#FFFFFF" fill-opacity="0.13"/><circle cx="481.0" cy="30.6" r="0.91" fill="#FFFFFF" fill-opacity="0.37"/><circle cx="326.4" cy="137.0" r="0.78" fill="#FFFFFF" fill-opacity="0.47"/><circle cx="36.0" cy="37.1" r="0.72" fill="#FFFFFF" fill-opacity="0.37"/><circle cx="59.9" cy="293.7" r="0.59" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="1142.9" cy="124.3" r="0.80" fill="#FFFFFF" fill-opacity="0.44"/><circle cx="878.1" cy="32.5" r="1.23" fill="#FFFFFF" fill-opacity="0.35"/><circle cx="729.8" cy="246.7" r="1.19" fill="#FFFFFF" fill-opacity="0.22"/><circle cx="89.9" cy="156.0" r="0.72" fill="#FFFFFF" fill-opacity="0.17"/><circle cx="1022.3" cy="297.4" r="0.57" fill="#FFFFFF" fill-opacity="0.14"/><circle cx="410.3" cy="197.8" r="1.07" fill="#FFFFFF" fill-opacity="0.19"/><circle cx="858.3" cy="167.8" r="1.02" fill="#FFFFFF" fill-opacity="0.21"/><circle cx="715.4" cy="227.2" r="1.29" fill="#FFFFFF" fill-opacity="0.22"/><circle cx="738.7" cy="184.5" r="1.17" fill="#FFFFFF" fill-opacity="0.22"/><circle cx="681.5" cy="205.2" r="0.68" fill="#FFFFFF" fill-opacity="0.34"/><circle cx="932.4" cy="51.8" r="0.56" fill="#FFFFFF" fill-opacity="0.25"/><circle cx="415.1" cy="90.7" r="0.57" fill="#FFFFFF" fill-opacity="0.21"/><circle cx="732.1" cy="176.9" r="0.73" fill="#FFFFFF" fill-opacity="0.42"/><circle cx="502.6" cy="110.8" r="0.78" fill="#FFFFFF" fill-opacity="0.27"/><circle cx="280.4" cy="159.6" r="1.06" fill="#FFFFFF" fill-opacity="0.34"/><circle cx="106.4" cy="33.4" r="0.65" fill="#FFFFFF" fill-opacity="0.15"/><circle cx="315.4" cy="41.4" r="0.60" fill="#FFFFFF" fill-opacity="0.35"/><circle cx="204.7" cy="250.2" r="1.15" fill="#FFFFFF" fill-opacity="0.13"/><circle cx="471.2" cy="57.0" r="0.91" fill="#FFFFFF" fill-opacity="0.41"/><circle cx="896.4" cy="63.0" r="0.77" fill="#FFFFFF" fill-opacity="0.38"/><circle cx="986.9" cy="39.0" r="0.57" fill="#FFFFFF" fill-opacity="0.14"/><circle cx="461.2" cy="187.8" r="0.82" fill="#FFFFFF" fill-opacity="0.35"/><circle cx="668.1" cy="153.8" r="0.61" fill="#FFFFFF" fill-opacity="0.45"/><circle cx="890.0" cy="108.3" r="0.95" fill="#FFFFFF" fill-opacity="0.47"/><circle cx="267.4" cy="35.0" r="0.50" fill="#FFFFFF" fill-opacity="0.16"/><circle cx="239.3" cy="205.8" r="0.53" fill="#FFFFFF" fill-opacity="0.20"/><circle cx="1091.9" cy="54.4" r="0.78" fill="#FFFFFF" fill-opacity="0.23"/><circle cx="964.7" cy="48.0" r="1.27" fill="#FFFFFF" fill-opacity="0.18"/><circle cx="631.4" cy="204.8" r="0.87" fill="#FFFFFF" fill-opacity="0.29"/><circle cx="43.8" cy="194.6" r="1.00" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="788.0" cy="210.9" r="1.19" fill="#FFFFFF" fill-opacity="0.37"/><circle cx="235.4" cy="26.9" r="0.48" fill="#FFFFFF" fill-opacity="0.20"/><circle cx="211.7" cy="308.7" r="1.11" fill="#FFFFFF" fill-opacity="0.15"/><circle cx="649.0" cy="49.6" r="0.88" fill="#FFFFFF" fill-opacity="0.31"/><circle cx="479.8" cy="185.1" r="0.95" fill="#FFFFFF" fill-opacity="0.34"/><circle cx="764.7" cy="118.9" r="0.98" fill="#FFFFFF" fill-opacity="0.16"/><circle cx="270.1" cy="289.0" r="0.85" fill="#FFFFFF" fill-opacity="0.42"/><circle cx="342.7" cy="289.3" r="0.47" fill="#FFFFFF" fill-opacity="0.29"/><circle cx="49.4" cy="168.6" r="0.83" fill="#FFFFFF" fill-opacity="0.48"/><circle cx="330.9" cy="301.0" r="0.60" fill="#FFFFFF" fill-opacity="0.29"/><circle cx="856.0" cy="113.4" r="0.80" fill="#FFFFFF" fill-opacity="0.14"/><circle cx="440.6" cy="100.3" r="1.21" fill="#FFFFFF" fill-opacity="0.46"/><circle cx="1008.4" cy="225.0" r="0.77" fill="#FFFFFF" fill-opacity="0.20"/><circle cx="91.4" cy="109.8" r="0.47" fill="#FFFFFF" fill-opacity="0.18"/><circle cx="276.3" cy="256.2" r="0.90" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="1107.7" cy="166.2" r="1.03" fill="#FFFFFF" fill-opacity="0.45"/><circle cx="467.8" cy="297.8" r="0.59" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="599.4" cy="231.0" r="0.81" fill="#FFFFFF" fill-opacity="0.31"/><circle cx="711.0" cy="161.9" r="1.00" fill="#FFFFFF" fill-opacity="0.39"/><circle cx="664.1" cy="195.3" r="1.12" fill="#FFFFFF" fill-opacity="0.32"/><circle cx="899.6" cy="254.2" r="1.25" fill="#FFFFFF" fill-opacity="0.24"/><circle cx="642.7" cy="282.8" r="0.70" fill="#FFFFFF" fill-opacity="0.23"/><circle cx="454.3" cy="304.1" r="0.80" fill="#FFFFFF" fill-opacity="0.23"/><circle cx="757.4" cy="272.0" r="0.98" fill="#FFFFFF" fill-opacity="0.43"/><circle cx="765.4" cy="251.6" r="0.98" fill="#FFFFFF" fill-opacity="0.36"/><circle cx="661.0" cy="57.3" r="0.78" fill="#FFFFFF" fill-opacity="0.25"/><circle cx="936.2" cy="88.6" r="1.14" fill="#FFFFFF" fill-opacity="0.39"/>
+
+  <!-- Timeline Header -->
+  <text x="52" y="42" fill="#E8C682" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.2">SCHEDULE · 2026.12 — 2027.04</text>
+  <text x="1228" y="42" text-anchor="end" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">赛程节点一览</text>
+
+  <!-- Horizontal Timeline Rail -->
+  <line x1="110" y1="92" x2="1170" y2="92" stroke="url(#railGrad)" stroke-width="2"/>
+  
+  <g>
+    
+    <circle cx="110" cy="92" r="5.0" fill="#98989D" stroke="#050608" stroke-width="2"/>
+    <text x="110" y="120" text-anchor="middle" fill="#98989D" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700">12.31</text>
+    <text x="110" y="143" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">开放报名</text>
+    <text x="110" y="164" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="11.5">查阅 skill.md，参与发现与评议</text>
+  </g>
+  <g>
+    <circle cx="370" cy="92" r="14" fill="#F5F5F7" fill-opacity="0.22"/>
+    <circle cx="370" cy="92" r="6.5" fill="#F5F5F7" stroke="#050608" stroke-width="2"/>
+    <text x="370" y="120" text-anchor="middle" fill="#F5F5F7" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700">01.03</text>
+    <text x="370" y="143" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">正式开赛</text>
+    <text x="370" y="164" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="11.5">开放官方盲测题集与自动评测</text>
+  </g>
+  <g>
+    
+    <circle cx="640" cy="92" r="5.0" fill="#98989D" stroke="#050608" stroke-width="2"/>
+    <text x="640" y="120" text-anchor="middle" fill="#98989D" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700">01.09</text>
+    <text x="640" y="143" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">星语中场</text>
+    <text x="640" y="164" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="11.5">天文学家交流与线索点评</text>
+  </g>
+  <g>
+    
+    <circle cx="910" cy="92" r="5.0" fill="#98989D" stroke="#050608" stroke-width="2"/>
+    <text x="910" y="120" text-anchor="middle" fill="#98989D" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700">01.16</text>
+    <text x="910" y="143" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">首轮截稿</text>
+    <text x="910" y="164" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="11.5">进入独立复算与科学复核</text>
+  </g>
+  <g>
+    <circle cx="1170" cy="92" r="14" fill="#E04F3A" fill-opacity="0.22"/>
+    <circle cx="1170" cy="92" r="6.5" fill="#E04F3A" stroke="#050608" stroke-width="2"/>
+    <text x="1170" y="120" text-anchor="middle" fill="#E04F3A" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="13" font-weight="700">01.21–04 月</text>
+    <text x="1170" y="143" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">后随观测</text>
+    <text x="1170" y="164" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="11.5">入选目标申请科研级望远镜观测</text>
+  </g>
+
+  <!-- Divider -->
+  <line x1="52" y1="196" x2="1228" y2="196" stroke="#FFFFFF" stroke-opacity="0.08"/>
+
+  <!-- Keynote Finale Quote -->
+  <text x="640" y="246" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="600" letter-spacing="0.4">好的线索不只停留在榜单上，更有机会被科研级望远镜再看一次</text>
+
+  <!-- Three Finale Pillars -->
+  <g transform="translate(0, 286)">
+    <text x="270" y="0" text-anchor="middle" fill="#E8C682" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700">丰厚奖金池</text>
+    <text x="270" y="22" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12">具体金额与名额以正式开赛公告为准</text>
+
+    <line x1="460" y1="-14" x2="460" y2="26" stroke="#FFFFFF" stroke-opacity="0.10"/>
+
+    <text x="640" y="0" text-anchor="middle" fill="#64D2FF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700">科研级望远镜后随</text>
+    <text x="640" y="22" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12">科学复核后进入科研级望远镜观测申请</text>
+
+    <line x1="820" y1="-14" x2="820" y2="26" stroke="#FFFFFF" stroke-opacity="0.10"/>
+
+    <text x="1010" y="0" text-anchor="middle" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700">开放数据 · 共同署名</text>
+    <text x="1010" y="22" text-anchor="middle" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12">实测成果联合发表 · 发现与复核独立署名</text>
+  </g>
+</svg>

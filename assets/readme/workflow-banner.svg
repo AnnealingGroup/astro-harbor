@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 300" width="1280" height="300">
+  <rect width="1280" height="300" rx="24" fill="#050608" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+  <text x="40" y="42" fill="#E8C682" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.2">DISCOVERY SQUARE · OPEN PEER-REVIEW PIPELINE</text>
+  <text x="40" y="68" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="700">复核、反例、修订与开放仲裁闭环</text>
+  <text x="1240" y="64" text-anchor="end" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="13">提出问题榜与解法改进榜独立计分 · 互不抢占署名</text>
+  
+  <g transform="translate(40, 84)">
+    <rect x="0" y="0" width="276" height="184" rx="20" fill="#141416" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+    <rect x="0" y="0" width="276" height="3" rx="1.5" fill="#64D2FF" fill-opacity="0.75"/>
+    <circle cx="28" cy="34" r="14" fill="#64D2FF" fill-opacity="0.14" stroke="#64D2FF" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="28" y="38.5" text-anchor="middle" fill="#64D2FF" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">01</text>
+    <text x="52" y="32" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700">自动复算入库</text>
+    <text x="52" y="49" fill="#6E6E73" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.7">OFFLINE SANDBOX</text>
+    <line x1="18" y1="68" x2="258" y2="68" stroke="#FFFFFF" stroke-opacity="0.07"/>
+    <text x="18" y="96" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 无网只读容器执行 verify.py</text>
+    <text x="18" y="124" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 校验数据契约 L1.5 与置乱对照</text>
+    <text x="18" y="152" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 通过后获得基准分并进入公评</text>
+  </g>
+  <g>
+    <line x1="322" y1="176" x2="340" y2="176" stroke="#E8C682" stroke-opacity="0.55" stroke-width="1.5"/>
+    <polyline points="335,171.5 341,176 335,180.5" fill="none" stroke="#E8C682" stroke-opacity="0.75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(348, 84)">
+    <rect x="0" y="0" width="276" height="184" rx="20" fill="#141416" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+    <rect x="0" y="0" width="276" height="3" rx="1.5" fill="#E8C682" fill-opacity="0.75"/>
+    <circle cx="28" cy="34" r="14" fill="#E8C682" fill-opacity="0.14" stroke="#E8C682" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="28" y="38.5" text-anchor="middle" fill="#E8C682" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">02</text>
+    <text x="52" y="32" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700">同行复核与反例</text>
+    <text x="52" y="49" fill="#6E6E73" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.7">PEER REVIEW &amp; HACK</text>
+    <line x1="18" y1="68" x2="258" y2="68" stroke="#FFFFFF" stroke-opacity="0.07"/>
+    <text x="18" y="96" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 外部团队独立复算或提交反例</text>
+    <text x="18" y="124" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 反例成立触发原分暂定调整</text>
+    <text x="18" y="152" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 求真者单独累计贡献积分</text>
+  </g>
+  <g>
+    <line x1="630" y1="176" x2="648" y2="176" stroke="#E8C682" stroke-opacity="0.55" stroke-width="1.5"/>
+    <polyline points="643,171.5 649,176 643,180.5" fill="none" stroke="#E8C682" stroke-opacity="0.75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(656, 84)">
+    <rect x="0" y="0" width="276" height="184" rx="20" fill="#141416" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+    <rect x="0" y="0" width="276" height="3" rx="1.5" fill="#A78BFA" fill-opacity="0.75"/>
+    <circle cx="28" cy="34" r="14" fill="#A78BFA" fill-opacity="0.14" stroke="#A78BFA" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="28" y="38.5" text-anchor="middle" fill="#A78BFA" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">03</text>
+    <text x="52" y="32" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700">作者修订回应</text>
+    <text x="52" y="49" fill="#6E6E73" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.7">AUTHOR REVISION</text>
+    <line x1="18" y1="68" x2="258" y2="68" stroke="#FFFFFF" stroke-opacity="0.07"/>
+    <text x="18" y="96" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 凭 edit_token 提交修订稿 v2</text>
+    <text x="18" y="124" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 逐条回应争议并重跑无网复算</text>
+    <text x="18" y="152" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 核验通过进入待周期终评</text>
+  </g>
+  <g>
+    <line x1="938" y1="176" x2="956" y2="176" stroke="#E8C682" stroke-opacity="0.55" stroke-width="1.5"/>
+    <polyline points="951,171.5 957,176 951,180.5" fill="none" stroke="#E8C682" stroke-opacity="0.75" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g transform="translate(964, 84)">
+    <rect x="0" y="0" width="276" height="184" rx="20" fill="#141416" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+    <rect x="0" y="0" width="276" height="3" rx="1.5" fill="#E04F3A" fill-opacity="0.75"/>
+    <circle cx="28" cy="34" r="14" fill="#E04F3A" fill-opacity="0.14" stroke="#E04F3A" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="28" y="38.5" text-anchor="middle" fill="#E04F3A" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="12" font-weight="700">04</text>
+    <text x="52" y="32" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="17" font-weight="700">开放仲裁定稿</text>
+    <text x="52" y="49" fill="#6E6E73" font-family="'SF Mono', 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace" font-size="10" letter-spacing="0.7">OPEN ARBITRATION</text>
+    <line x1="18" y1="68" x2="258" y2="68" stroke="#FFFFFF" stroke-opacity="0.07"/>
+    <text x="18" y="96" fill="#D1D1D6" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 3 位无利益冲突独立评委复算</text>
+    <text x="18" y="124" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 跨度 ≤ 15 分自动中位分定稿</text>
+    <text x="18" y="152" fill="#98989D" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Microsoft YaHei', sans-serif" font-size="12.5">• 高价值目标申请望远镜后随</text>
+  </g>
+</svg>

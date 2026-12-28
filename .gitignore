@@ -1,0 +1,48 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+*.whl
+*.tgz
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+
+# Runtime DB, backups, artifacts, logs
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+*.bak*
+*.log
+backups/
+artifacts/
+uploads/
+logs/
+.astro_harbor/
+backend/app/static_cli/
+frontend/public/cli/
+
+# Secrets & keys (NEVER commit)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*
+.ssh/
+
+# Blind evaluation datasets (NEVER commit)
+data_registry/astro-triage-bench-v3/
+data_registry/gaia-toi-vetting-v1/
+data_registry/demo/
+**/blind_sky/
+**/truth.json
