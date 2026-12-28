@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import hmac
 import json
@@ -16,6 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
 from backend.app.db.models import User, UserAgreementConsent
+from backend.app.services.managed_releases import (
+    ASSET_TYPE_LEGAL_DOCUMENT,
+    LEGAL_DOCUMENT_KEY,
+    get_active_release,
+)
 
 PLATFORM_OPERATOR = "成都退火科技有限公司"
 CURRENT_AGREEMENT_VERSION = "2026-12-28-v1"
@@ -80,6 +86,98 @@ def get_legal_documents_payload() -> dict[str, Any]:
     }
 
 
+def normalize_legal_documents_payload(
+    raw: dict[str, Any] | None,
+    *,
+    base: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Merge a partial or full legal document update onto the active/default baseline."""
+    merged = copy.deepcopy(base if base is not None else get_legal_documents_payload())
+    if not isinstance(raw, dict):
+        return merged
+
+    if isinstance(raw.get("platform_operator"), str) and raw["platform_operator"].strip():
+        merged["platform_operator"] = raw["platform_operator"].strip()[:120]
+    if isinstance(raw.get("agreement_version"), str) and raw["agreement_version"].strip():
+        merged["agreement_version"] = raw["agreement_version"].strip()[:64]
+    if isinstance(raw.get("terms_version"), str) and raw["terms_version"].strip():
+        merged["terms_version"] = raw["terms_version"].strip()[:64]
+    if isinstance(raw.get("privacy_version"), str) and raw["privacy_version"].strip():
+        merged["privacy_version"] = raw["privacy_version"].strip()[:64]
+    if isinstance(raw.get("terms_url"), str) and raw["terms_url"].strip():
+        merged["terms_url"] = raw["terms_url"].strip()[:256]
+    if isinstance(raw.get("privacy_url"), str) and raw["privacy_url"].strip():
+        merged["privacy_url"] = raw["privacy_url"].strip()[:256]
+    if isinstance(raw.get("required_checkbox_text"), str) and raw["required_checkbox_text"].strip():
+        merged["required_checkbox_text"] = raw["required_checkbox_text"].strip()[:256]
+
+    raw_notice = raw.get("major_outcome_notice")
+    if isinstance(raw_notice, dict):
+        notice = dict(merged.get("major_outcome_notice") or {})
+        for k in ("title", "summary", "optional_checkbox_key", "optional_checkbox_text"):
+            if isinstance(raw_notice.get(k), str) and raw_notice[k].strip():
+                notice[k] = raw_notice[k].strip()[:1000]
+        if raw_notice.get("default_checked") is not None:
+            notice["default_checked"] = bool(raw_notice["default_checked"])
+        merged["major_outcome_notice"] = notice
+
+    for doc_key, ver_key in (("terms", "terms_version"), ("privacy", "privacy_version")):
+        raw_doc = raw.get(doc_key)
+        if isinstance(raw_doc, dict):
+            doc = dict(merged.get(doc_key) or {})
+            if isinstance(raw_doc.get("title"), str) and raw_doc["title"].strip():
+                doc["title"] = raw_doc["title"].strip()[:200]
+            if isinstance(raw_doc.get("version"), str) and raw_doc["version"].strip():
+                doc["version"] = raw_doc["version"].strip()[:64]
+                merged[ver_key] = doc["version"]
+            else:
+                doc["version"] = merged[ver_key]
+            if isinstance(raw_doc.get("operator"), str) and raw_doc["operator"].strip():
+                doc["operator"] = raw_doc["operator"].strip()[:120]
+            else:
+                doc["operator"] = merged["platform_operator"]
+            if isinstance(raw_doc.get("updated_at"), str) and raw_doc["updated_at"].strip():
+                doc["updated_at"] = raw_doc["updated_at"].strip()[:32]
+            if isinstance(raw_doc.get("clauses"), list):
+                cleaned_clauses = [str(c).strip() for c in raw_doc["clauses"] if str(c).strip()]
+                if cleaned_clauses:
+                    doc["clauses"] = cleaned_clauses
+            merged[doc_key] = doc
+        else:
+            # Keep nested doc version aligned with top-level version
+            if isinstance(merged.get(doc_key), dict):
+                merged[doc_key]["version"] = merged[ver_key]
+                merged[doc_key]["operator"] = merged["platform_operator"]
+
+    return merged
+
+
+async def get_active_legal_documents(session: AsyncSession) -> dict[str, Any]:
+    """Return the active published legal documents (or built-in defaults if none published)."""
+    active = await get_active_release(session, ASSET_TYPE_LEGAL_DOCUMENT, LEGAL_DOCUMENT_KEY)
+    if active is None:
+        return get_legal_documents_payload()
+    doc = normalize_legal_documents_payload(active.payload_json or {})
+    doc["release_version"] = active.version
+    doc["published_at"] = active.published_at.isoformat() if active.published_at else None
+    return doc
+
+
+async def get_active_legal_policy_metadata(session: AsyncSession) -> dict[str, Any]:
+    """Return active legal policy metadata for auth/config and consent gates."""
+    doc = await get_active_legal_documents(session)
+    return {
+        "platform_operator": doc["platform_operator"],
+        "agreement_version": doc["agreement_version"],
+        "terms_version": doc["terms_version"],
+        "privacy_version": doc["privacy_version"],
+        "terms_url": doc["terms_url"],
+        "privacy_url": doc["privacy_url"],
+        "required_checkbox_text": doc["required_checkbox_text"],
+        "major_outcome_notice": doc["major_outcome_notice"],
+    }
+
+
 def _hmac_sig(payload_b64: str) -> str:
     return hmac.new(
         settings.session_secret.encode("utf-8"),
@@ -134,11 +232,15 @@ async def get_latest_user_consent(
     session: AsyncSession,
     user_id: int,
     *,
-    version: str | None = CURRENT_AGREEMENT_VERSION,
+    version: str | None = None,
 ) -> UserAgreementConsent | None:
+    effective_version = version
+    if effective_version is None:
+        policy = await get_active_legal_policy_metadata(session)
+        effective_version = str(policy["agreement_version"])
     stmt = select(UserAgreementConsent).where(UserAgreementConsent.user_id == user_id)
-    if version is not None:
-        stmt = stmt.where(UserAgreementConsent.agreement_version == version)
+    if effective_version:
+        stmt = stmt.where(UserAgreementConsent.agreement_version == effective_version)
     stmt = stmt.order_by(desc(UserAgreementConsent.confirmed_at), desc(UserAgreementConsent.id)).limit(1)
     return (await session.execute(stmt)).scalar_one_or_none()
 
@@ -173,17 +275,23 @@ def serialize_consent_record(row: UserAgreementConsent) -> dict[str, Any]:
     }
 
 
-def serialize_user_agreement_status(consent: UserAgreementConsent | None) -> dict[str, Any]:
+def serialize_user_agreement_status(
+    consent: UserAgreementConsent | None,
+    *,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    meta = policy if policy is not None else get_legal_policy_metadata()
+    req_ver = str(meta["agreement_version"])
     confirmed = bool(
         consent is not None
         and consent.accepted_terms_and_privacy
-        and consent.agreement_version == CURRENT_AGREEMENT_VERSION
+        and consent.agreement_version == req_ver
     )
     return {
-        "platform_operator": PLATFORM_OPERATOR,
-        "required_version": CURRENT_AGREEMENT_VERSION,
-        "terms_version": CURRENT_TERMS_VERSION,
-        "privacy_version": CURRENT_PRIVACY_VERSION,
+        "platform_operator": meta["platform_operator"],
+        "required_version": req_ver,
+        "terms_version": meta["terms_version"],
+        "privacy_version": meta["privacy_version"],
         "confirmed": confirmed,
         "accepted_terms_and_privacy": bool(consent.accepted_terms_and_privacy) if consent else False,
         "major_outcome_auth_opt_in": bool(consent.major_outcome_auth_opt_in) if consent else False,
@@ -206,7 +314,9 @@ async def record_user_agreement_consent(
     ip_address: str | None = None,
     user_agent: str | None = None,
 ) -> UserAgreementConsent:
-    ver = (agreement_version or CURRENT_AGREEMENT_VERSION).strip() or CURRENT_AGREEMENT_VERSION
+    policy = await get_active_legal_policy_metadata(session)
+    active_ver = str(policy["agreement_version"])
+    ver = (agreement_version or active_ver).strip() or active_ver
     merged_selections: dict[str, Any] = {
         "terms_and_privacy": bool(accepted_terms_and_privacy),
         "major_outcome_auth_opt_in": bool(major_outcome_auth_opt_in),
@@ -219,8 +329,8 @@ async def record_user_agreement_consent(
     row = UserAgreementConsent(
         user_id=user_id,
         agreement_version=ver,
-        terms_version=CURRENT_TERMS_VERSION,
-        privacy_version=CURRENT_PRIVACY_VERSION,
+        terms_version=str(policy["terms_version"]),
+        privacy_version=str(policy["privacy_version"]),
         accepted_terms_and_privacy=bool(accepted_terms_and_privacy),
         major_outcome_auth_opt_in=bool(major_outcome_auth_opt_in),
         selections_json=merged_selections,
@@ -236,17 +346,20 @@ async def record_user_agreement_consent(
 
 async def require_user_agreement_confirmed(session: AsyncSession, user: User) -> UserAgreementConsent:
     """Enforce that the user has confirmed the current platform Terms & Privacy Policy before submitting."""
-    consent = await get_latest_user_consent(session, user.id, version=CURRENT_AGREEMENT_VERSION)
+    policy = await get_active_legal_policy_metadata(session)
+    req_ver = str(policy["agreement_version"])
+    operator = str(policy["platform_operator"])
+    consent = await get_latest_user_consent(session, user.id, version=req_ver)
     if consent is None or not consent.accepted_terms_and_privacy:
         raise HTTPException(
             status_code=403,
             detail=(
                 f"未完成平台协议确认：请先在 {settings.public_base_url} 登录页或个人账号弹窗中主动勾选确认"
-                f"《用户服务协议》与《隐私政策》（平台服务方：{PLATFORM_OPERATOR}，协议版本 {CURRENT_AGREEMENT_VERSION}）后再提交。"
+                f"《用户服务协议》与《隐私政策》（平台服务方：{operator}，协议版本 {req_ver}）后再提交。"
             ),
             headers={
                 "X-Agreement-Required": "true",
-                "X-Agreement-Version": CURRENT_AGREEMENT_VERSION,
+                "X-Agreement-Version": req_ver,
             },
         )
     return consent

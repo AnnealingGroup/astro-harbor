@@ -83,6 +83,8 @@ from backend.app.schemas.api_dto import (
 from backend.app.services.agreements import (
     CURRENT_AGREEMENT_VERSION,
     OIDC_CONSENT_COOKIE_NAME,
+    get_active_legal_documents,
+    get_active_legal_policy_metadata,
     get_latest_user_consent,
     get_legal_documents_payload,
     get_legal_policy_metadata,
@@ -94,6 +96,7 @@ from backend.app.services.agreements import (
     sign_oidc_consent_cookie,
     verify_oidc_consent_cookie,
 )
+from backend.app.services.managed_releases import get_active_official_tasks_public_map
 from backend.app.services.lttb import lttb_downsample
 from backend.app.services.model_benchmark import (
     HARBOR_PILOT_TASKS,
@@ -249,9 +252,17 @@ async def get_v1_llms_txt(request: Request) -> str:
 
 
 @router.get("/protocol")
-async def get_protocol_spec(request: Request) -> dict[str, Any]:
+async def get_protocol_spec(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
     """Return the live machine-readable AstroHarbor protocol contract."""
-    return build_protocol_payload(_api_origin_from_request(request))
+    payload = build_protocol_payload(_api_origin_from_request(request))
+    official_tracks = await get_active_official_tasks_public_map(session)
+    for slug, pub_meta in official_tracks.items():
+        if slug in payload.get("tracks", {}):
+            payload["tracks"][slug].update(pub_meta)
+    return payload
 
 
 @router.get("/agent/work")
@@ -477,7 +488,7 @@ def _verify_oidc_state(state: str, max_age_sec: int = 600) -> str | None:
 
 
 @router.get("/auth/config")
-async def auth_config() -> dict[str, Any]:
+async def auth_config(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
     oidc_enabled = is_connect_configured()
     break_glass_enabled = bool(settings.admin_allow_static_key and (settings.admin_api_key or "").strip())
     return {
@@ -496,13 +507,13 @@ async def auth_config() -> dict[str, Any]:
         "pkce_enabled": True,
         "admin_auth_mode": "connect_pdp" if oidc_enabled else "local_role",
         "admin_break_glass_enabled": break_glass_enabled,
-        "agreement_policy": get_legal_policy_metadata(),
+        "agreement_policy": await get_active_legal_policy_metadata(session),
     }
 
 
 @router.get("/legal/documents")
-async def legal_documents() -> dict[str, Any]:
-    return get_legal_documents_payload()
+async def legal_documents(session: AsyncSession = Depends(get_session)) -> dict[str, Any]:
+    return await get_active_legal_documents(session)
 
 
 _ALLOWED_OIDC_PROVIDERS = {"github", "tashan"}
@@ -520,6 +531,7 @@ async def oidc_login(
     agree_terms: str | None = None,
     major_outcome_opt_in: str | None = None,
     agreement_version: str | None = None,
+    session: AsyncSession = Depends(get_session),
 ) -> RedirectResponse:
     if not is_connect_configured():
         raise HTTPException(status_code=503, detail="Annealing Connect OIDC is not configured")
@@ -550,13 +562,15 @@ async def oidc_login(
         path="/api/v1/auth/oidc",
     )
     if _is_truthy_param(agree_terms):
+        active_policy = await get_active_legal_policy_metadata(session)
+        active_ver = str(active_policy["agreement_version"])
         redir.set_cookie(
             key=OIDC_CONSENT_COOKIE_NAME,
             value=sign_oidc_consent_cookie(
                 state,
                 accepted_terms_and_privacy=True,
                 major_outcome_auth_opt_in=_is_truthy_param(major_outcome_opt_in),
-                agreement_version=(agreement_version or CURRENT_AGREEMENT_VERSION).strip(),
+                agreement_version=(agreement_version or active_ver).strip(),
             ),
             httponly=True,
             samesite="lax",
@@ -956,8 +970,9 @@ async def auth_me(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     out = to_public_user(user).model_dump()
-    latest_consent = await get_latest_user_consent(session, user.id)
-    out["agreement"] = serialize_user_agreement_status(latest_consent)
+    policy = await get_active_legal_policy_metadata(session)
+    latest_consent = await get_latest_user_consent(session, user.id, version=str(policy["agreement_version"]))
+    out["agreement"] = serialize_user_agreement_status(latest_consent, policy=policy)
     cauth = getattr(request.state, "connect_auth", None)
     if cauth is not None:
         perms = list(cauth.get("app_permissions") or [])
@@ -1093,11 +1108,12 @@ async def get_user_agreements(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    latest = await get_latest_user_consent(session, user.id)
+    policy = await get_active_legal_policy_metadata(session)
+    latest = await get_latest_user_consent(session, user.id, version=str(policy["agreement_version"]))
     history = await list_user_consents(session, user.id, limit=20)
     return {
-        "policy": get_legal_policy_metadata(),
-        "agreement": serialize_user_agreement_status(latest),
+        "policy": policy,
+        "agreement": serialize_user_agreement_status(latest, policy=policy),
         "history": [serialize_consent_record(r) for r in history],
     }
 
@@ -1114,12 +1130,14 @@ async def confirm_user_agreements(
             status_code=400,
             detail="请先主动勾选“我已阅读并同意《用户服务协议》，并已阅读《隐私政策》。”",
         )
+    policy = await get_active_legal_policy_metadata(session)
+    active_ver = str(policy["agreement_version"])
     row = await record_user_agreement_consent(
         session,
         user_id=user.id,
         accepted_terms_and_privacy=True,
         major_outcome_auth_opt_in=bool(payload.major_outcome_auth_opt_in),
-        agreement_version=(payload.agreement_version or CURRENT_AGREEMENT_VERSION).strip(),
+        agreement_version=(payload.agreement_version or active_ver).strip(),
         selections=payload.selections,
         source=(payload.source or "web_modal").strip(),
         ip_address=client_ip(request),
@@ -1128,7 +1146,7 @@ async def confirm_user_agreements(
     await session.commit()
     await session.refresh(row)
     return {
-        "agreement": serialize_user_agreement_status(row),
+        "agreement": serialize_user_agreement_status(row, policy=policy),
         "record": serialize_consent_record(row),
     }
 
@@ -1247,7 +1265,9 @@ async def upsert_team_registration(
         reg.agreed_terms = True
         reg.status = "submitted"
         reg.updated_at = now
-    existing_consent = await get_latest_user_consent(session, user.id)
+    policy = await get_active_legal_policy_metadata(session)
+    active_ver = str(policy["agreement_version"])
+    existing_consent = await get_latest_user_consent(session, user.id, version=active_ver)
     if existing_consent is None or not existing_consent.accepted_terms_and_privacy or (
         bool(existing_consent.major_outcome_auth_opt_in) != bool(payload.major_outcome_auth_opt_in)
     ):
@@ -1256,19 +1276,19 @@ async def upsert_team_registration(
             user_id=user.id,
             accepted_terms_and_privacy=True,
             major_outcome_auth_opt_in=bool(payload.major_outcome_auth_opt_in),
-            agreement_version=(payload.agreement_version or CURRENT_AGREEMENT_VERSION).strip(),
+            agreement_version=(payload.agreement_version or active_ver).strip(),
             source="web_registration",
             ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
         )
     await session.commit()
     team_ctx = await serialize_team(session, team, viewer_user_id=user.id, include_invite_code=True)
-    latest_consent = await get_latest_user_consent(session, user.id)
+    latest_consent = await get_latest_user_consent(session, user.id, version=active_ver)
     return {
         "registration": team_to_legacy_registration_dict(team_ctx, user_id=user.id),
         "team": team_ctx,
         "member_sync": member_sync,
-        "agreement": serialize_user_agreement_status(latest_consent),
+        "agreement": serialize_user_agreement_status(latest_consent, policy=policy),
     }
 
 
@@ -1288,7 +1308,9 @@ async def join_team(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    existing_consent = await get_latest_user_consent(session, user.id)
+    policy = await get_active_legal_policy_metadata(session)
+    active_ver = str(policy["agreement_version"])
+    existing_consent = await get_latest_user_consent(session, user.id, version=active_ver)
     if existing_consent is None or not existing_consent.accepted_terms_and_privacy:
         if not payload.agreed_terms:
             raise HTTPException(
@@ -1300,7 +1322,7 @@ async def join_team(
             user_id=user.id,
             accepted_terms_and_privacy=True,
             major_outcome_auth_opt_in=False,
-            agreement_version=(payload.agreement_version or CURRENT_AGREEMENT_VERSION).strip(),
+            agreement_version=(payload.agreement_version or active_ver).strip(),
             source="team_join",
             ip_address=client_ip(request),
             user_agent=request.headers.get("user-agent"),
@@ -1470,16 +1492,20 @@ async def overview_funnel(session: AsyncSession = Depends(get_session)) -> dict[
 @router.get("/tasks")
 async def list_tasks(session: AsyncSession = Depends(get_session)) -> list[dict[str, Any]]:
     rows = (await session.execute(select(Task).where(Task.is_active == True))).scalars().all()  # noqa: E712
-    return [
-        {
+    official_tracks = await get_active_official_tasks_public_map(session)
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = {
             "id": r.id,
             "slug": r.slug,
             "title": r.title,
             "harbor_config": r.harbor_toml_json,
             "data_version_sha256": r.data_version_sha256,
         }
-        for r in rows
-    ]
+        if r.slug == "astro-triage-bench-v3":
+            item["official_tracks"] = official_tracks
+        out.append(item)
+    return out
 
 
 @router.get("/tasks/gaia-toi-vetting-v1/starter-kit")

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite+aiosqlite:///{REPO_ROOT / 'astro_harbor.db'}"
     dataset_dir: Path = REPO_ROOT / "data_registry" / "gaia-toi-vetting-v1"
     bench_v3_dir: Path = REPO_ROOT / "data_registry" / "astro-triage-bench-v3"
+    pipeline_runtime_dir: Path = REPO_ROOT / "pipeline_runtime"
     bench_v3_timeout_sec: int = 600
     eval_backend: str = "local"  # "local" or "remote"
     eval_remote_url: str = ""

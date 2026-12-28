@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -369,3 +370,31 @@ class UserAgreementConsent(Base):
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(256), nullable=True)
     confirmed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ManagedAssetRelease(Base):
+    """Versioned backend release registry for non-public/governed platform assets:
+    - official_task: official two private competition tasks (exoplanet-triage, compact-object-triage)
+    - eval_pipeline: private evaluation pipeline runtime & rubrics releases
+    - legal_document: Privacy Policy & Terms of Service versioned releases
+    """
+
+    __tablename__ = "managed_asset_releases"
+    __table_args__ = (
+        UniqueConstraint("asset_type", "asset_key", "version", name="uq_managed_asset_release_key_ver"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    asset_type: Mapped[str] = mapped_column(String(32), index=True)
+    asset_key: Mapped[str] = mapped_column(String(64), index=True)
+    version: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="draft", index=True)  # draft | published | archived
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    artifact_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    artifact_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    release_notes: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str] = mapped_column(String(64), default="system")
+    published_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)

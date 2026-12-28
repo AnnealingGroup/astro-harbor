@@ -29,7 +29,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
@@ -60,6 +60,35 @@ from backend.app.services.connect_auth import (
     get_connect_mgmt_token,
     has_connect_admin_capability,
     is_connect_configured,
+)
+from backend.app.services.agreements import (
+    get_active_legal_documents,
+    get_legal_documents_payload,
+    normalize_legal_documents_payload,
+)
+from backend.app.services.managed_releases import (
+    ASSET_TYPE_EVAL_PIPELINE,
+    ASSET_TYPE_LEGAL_DOCUMENT,
+    ASSET_TYPE_OFFICIAL_TASK,
+    DEFAULT_OFFICIAL_TASKS,
+    EVAL_PIPELINE_KEY,
+    LEGAL_DOCUMENT_KEY,
+    OFFICIAL_TASK_SLUGS,
+    create_release,
+    get_active_release,
+    get_official_task_runtime_summary,
+    get_pipeline_runtime_status,
+    get_release_by_version,
+    list_releases,
+    normalize_official_task_payload,
+    publish_release,
+    rollback_release,
+    save_private_task_bundle,
+    serialize_release,
+    sync_pipeline_runtime,
+    validate_git_ref,
+    validate_official_task_slug,
+    validate_version_tag,
 )
 from backend.app.services.pipeline_config import (
     DEFAULT_REVIEW_PIPELINE_CONFIG,
@@ -1697,3 +1726,698 @@ async def admin_export_dataset(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="astro_{ds}_{stamp}.csv"'},
     )
+
+
+# ------------------------------------------------------------------
+# Non-Public / Governed Asset Release Management (Admin API Only)
+#   1. Official Two Tasks: /api/v1/admin/official-tasks/*
+#   2. Private Eval Pipeline: /api/v1/admin/pipeline/*
+#   3. Privacy Policy & Terms of Service: /api/v1/admin/legal/*
+# ------------------------------------------------------------------
+
+
+class OfficialTaskReleaseCreateRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    version: str = Field(min_length=1, max_length=64, description="Release version tag, e.g. v3.1.0")
+    title: str | None = Field(default=None, max_length=200)
+    top_k: int | None = Field(default=None, ge=1, le=1000)
+    physics_key: str | None = Field(default=None, max_length=64)
+    weights: dict[str, float] | None = None
+    budget_hours: float | None = Field(default=None, ge=0.1, le=168.0)
+    is_active_track: bool | None = None
+    data_version_sha256: str | None = Field(default=None, max_length=128)
+    public_summary: str | None = Field(default=None, max_length=2000)
+    private_instruction_md: str | None = None
+    private_task_toml: str | None = None
+    eval_overrides: dict[str, Any] | None = None
+    private_notes: str | None = Field(default=None, max_length=2000)
+    release_notes: str = Field(default="", max_length=2000)
+    publish: bool = False
+
+
+class AssetPublishRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+
+
+class AssetRollbackRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    target_version: str | None = Field(default=None, max_length=64)
+
+
+class PipelineReleaseCreateRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    version: str = Field(min_length=1, max_length=64, description="Pipeline release tag, e.g. v1.1.0")
+    git_ref: str | None = Field(default=None, max_length=128, description="Private repo branch/tag/commit ref")
+    rubrics_version: str | None = Field(default=None, max_length=128)
+    config: dict[str, Any] | None = Field(default=None, description="Optional L0-L5 pipeline config snapshot")
+    sync_forgejo: bool = False
+    apply_runtime_sync: bool = False
+    release_notes: str = Field(default="", max_length=2000)
+    publish: bool = False
+
+
+class PipelineReleasePublishRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    apply_runtime_sync: bool = False
+    sync_forgejo: bool = False
+
+
+class PipelineRollbackRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    target_version: str | None = Field(default=None, max_length=64)
+    apply_runtime_sync: bool = False
+    sync_forgejo: bool = False
+
+
+class LegalReleaseCreateRequest(BaseModel):
+    actor: str | None = Field(default=None, max_length=64)
+    reason: str = Field(min_length=2, max_length=500, description="Mandatory audit reason")
+    version: str = Field(min_length=1, max_length=64, description="Release/agreement version, e.g. 2026-12-30-v2")
+    agreement_version: str | None = Field(default=None, max_length=64)
+    terms_version: str | None = Field(default=None, max_length=64)
+    privacy_version: str | None = Field(default=None, max_length=64)
+    platform_operator: str | None = Field(default=None, max_length=120)
+    terms_url: str | None = Field(default=None, max_length=256)
+    privacy_url: str | None = Field(default=None, max_length=256)
+    required_checkbox_text: str | None = Field(default=None, max_length=256)
+    major_outcome_notice: dict[str, Any] | None = None
+    terms: dict[str, Any] | None = None
+    privacy: dict[str, Any] | None = None
+    release_notes: str = Field(default="", max_length=2000)
+    publish: bool = False
+
+
+# ---- 1. Official Two Competition Tasks ----
+
+
+@admin_router.get("/official-tasks")
+async def admin_list_official_tasks(
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    items: list[dict[str, Any]] = []
+    for slug in OFFICIAL_TASK_SLUGS:
+        active = await get_active_release(session, ASSET_TYPE_OFFICIAL_TASK, slug)
+        releases = await list_releases(session, ASSET_TYPE_OFFICIAL_TASK, slug, limit=20)
+        active_payload = (
+            normalize_official_task_payload(slug, active.payload_json or {})
+            if active is not None
+            else dict(DEFAULT_OFFICIAL_TASKS[slug])
+        )
+        items.append(
+            {
+                "slug": slug,
+                "active_version": active.version if active is not None else "builtin",
+                "published_at": active.published_at.isoformat() if (active and active.published_at) else None,
+                "published_by": active.published_by if active else None,
+                "active_config": active_payload,
+                "runtime_dir": get_official_task_runtime_summary(slug),
+                "releases_count": len(releases),
+            }
+        )
+    return {"items": items, "official_task_slugs": list(OFFICIAL_TASK_SLUGS)}
+
+
+@admin_router.get("/official-tasks/{slug}")
+async def admin_get_official_task(
+    slug: str,
+    limit: int = Query(default=30, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    clean_slug = validate_official_task_slug(slug)
+    active = await get_active_release(session, ASSET_TYPE_OFFICIAL_TASK, clean_slug)
+    releases = await list_releases(session, ASSET_TYPE_OFFICIAL_TASK, clean_slug, limit=limit)
+    active_payload = (
+        normalize_official_task_payload(clean_slug, active.payload_json or {})
+        if active is not None
+        else dict(DEFAULT_OFFICIAL_TASKS[clean_slug])
+    )
+    return {
+        "slug": clean_slug,
+        "active_version": active.version if active is not None else "builtin",
+        "active_config": active_payload,
+        "defaults": DEFAULT_OFFICIAL_TASKS[clean_slug],
+        "runtime_dir": get_official_task_runtime_summary(clean_slug),
+        "releases": [serialize_release(r) for r in releases],
+    }
+
+
+@admin_router.post("/official-tasks/{slug}/releases")
+async def admin_create_official_task_release(
+    slug: str,
+    req: OfficialTaskReleaseCreateRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    clean_slug = validate_official_task_slug(slug)
+    actor = _resolve_audit_actor(principal, req.actor)
+    active = await get_active_release(session, ASSET_TYPE_OFFICIAL_TASK, clean_slug)
+    base_raw = dict(active.payload_json or {}) if active is not None else dict(DEFAULT_OFFICIAL_TASKS[clean_slug])
+    incoming = req.model_dump(
+        exclude={"actor", "reason", "version", "release_notes", "publish"},
+        exclude_none=True,
+    )
+    base_raw.update(incoming)
+    payload = normalize_official_task_payload(clean_slug, base_raw)
+
+    rel, idempotent_hit, prev_summary = await create_release(
+        session,
+        asset_type=ASSET_TYPE_OFFICIAL_TASK,
+        asset_key=clean_slug,
+        version=req.version,
+        payload=payload,
+        release_notes=req.release_notes,
+        actor=actor,
+        publish=req.publish,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_official_task_release" if req.publish else "create_official_task_release",
+        target_type="official_task",
+        target_id=f"{clean_slug}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json=serialize_release(rel, include_payload=False),
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "idempotent": idempotent_hit,
+        "release": serialize_release(rel),
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/official-tasks/{slug}/releases/{version}/bundle")
+async def admin_upload_official_task_bundle(
+    slug: str,
+    version: str,
+    bundle_file: UploadFile = File(...),
+    reason: str = Form(..., min_length=2, max_length=500),
+    actor_label: str | None = Form(default=None, alias="actor", max_length=64),
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    clean_slug = validate_official_task_slug(slug)
+    clean_ver = validate_version_tag(version)
+    actor = _resolve_audit_actor(principal, actor_label)
+    rel = await get_release_by_version(session, ASSET_TYPE_OFFICIAL_TASK, clean_slug, clean_ver)
+    if rel is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Official task release '{clean_slug}@{clean_ver}' not found; create the release first",
+        )
+    raw_bytes = await bundle_file.read()
+    uri, sha256 = save_private_task_bundle(clean_slug, clean_ver, bundle_file.filename or "bundle.zip", raw_bytes)
+    before = {"artifact_sha256": rel.artifact_sha256, "has_artifact": bool(rel.artifact_uri)}
+    rel.artifact_uri = uri
+    rel.artifact_sha256 = sha256
+    updated_payload = dict(rel.payload_json or {})
+    updated_payload["data_version_sha256"] = sha256
+    rel.payload_json = updated_payload
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="upload_official_task_bundle",
+        target_type="official_task",
+        target_id=f"{clean_slug}@{clean_ver}",
+        reason=reason.strip(),
+        before_json=before,
+        after_json={"artifact_sha256": sha256, "size_bytes": len(raw_bytes), "filename": bundle_file.filename},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "slug": clean_slug,
+        "version": clean_ver,
+        "artifact_sha256": sha256,
+        "size_bytes": len(raw_bytes),
+        "release": serialize_release(rel),
+        "actor": actor,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/official-tasks/{slug}/releases/{version}/publish")
+async def admin_publish_official_task_release(
+    slug: str,
+    version: str,
+    req: AssetPublishRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    clean_slug = validate_official_task_slug(slug)
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await publish_release(
+        session,
+        asset_type=ASSET_TYPE_OFFICIAL_TASK,
+        asset_key=clean_slug,
+        version=version,
+        actor=actor,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_official_task_release",
+        target_type="official_task",
+        target_id=f"{clean_slug}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json=serialize_release(rel, include_payload=False),
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "previous_active": prev_summary,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/official-tasks/{slug}/rollback")
+async def admin_rollback_official_task(
+    slug: str,
+    req: AssetRollbackRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    clean_slug = validate_official_task_slug(slug)
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await rollback_release(
+        session,
+        asset_type=ASSET_TYPE_OFFICIAL_TASK,
+        asset_key=clean_slug,
+        target_version=req.target_version,
+        actor=actor,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="rollback_official_task_release",
+        target_type="official_task",
+        target_id=f"{clean_slug}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json=serialize_release(rel, include_payload=False),
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "rolled_back_from": prev_summary,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+# ---- 2. Private Evaluation Pipeline Releases & Runtime Sync ----
+
+
+@admin_router.get("/pipeline/status")
+async def admin_get_pipeline_status(
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    runtime = await get_pipeline_runtime_status()
+    cfg, cfg_ver, cfg_by, cfg_at = await get_active_pipeline_config(session)
+    active_rel = await get_active_release(session, ASSET_TYPE_EVAL_PIPELINE, EVAL_PIPELINE_KEY)
+    releases = await list_releases(session, ASSET_TYPE_EVAL_PIPELINE, EVAL_PIPELINE_KEY, limit=20)
+    return {
+        "runtime": runtime,
+        "active_release": serialize_release(active_rel) if active_rel else None,
+        "pipeline_config": {
+            "version": cfg_ver,
+            "updated_by": cfg_by,
+            "updated_at": cfg_at.isoformat() if cfg_at else None,
+            "config": cfg,
+        },
+        "releases_count": len(releases),
+    }
+
+
+@admin_router.get("/pipeline/releases")
+async def admin_list_pipeline_releases(
+    limit: int = Query(default=30, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    active_rel = await get_active_release(session, ASSET_TYPE_EVAL_PIPELINE, EVAL_PIPELINE_KEY)
+    releases = await list_releases(session, ASSET_TYPE_EVAL_PIPELINE, EVAL_PIPELINE_KEY, limit=limit)
+    return {
+        "active_version": active_rel.version if active_rel else None,
+        "items": [serialize_release(r) for r in releases],
+    }
+
+
+@admin_router.post("/pipeline/releases")
+async def admin_create_pipeline_release(
+    req: PipelineReleaseCreateRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    clean_git_ref = validate_git_ref(req.git_ref) if req.git_ref else None
+    current_cfg, _, _, _ = await get_active_pipeline_config(session)
+    effective_cfg = req.config if req.config is not None else current_cfg
+
+    payload: dict[str, Any] = {
+        "git_ref": clean_git_ref,
+        "rubrics_version": (req.rubrics_version or "").strip()[:128] or None,
+        "config": effective_cfg,
+        "sync_forgejo": bool(req.sync_forgejo),
+    }
+
+    rel, idempotent_hit, prev_summary = await create_release(
+        session,
+        asset_type=ASSET_TYPE_EVAL_PIPELINE,
+        asset_key=EVAL_PIPELINE_KEY,
+        version=req.version,
+        payload=payload,
+        release_notes=req.release_notes,
+        actor=actor,
+        publish=req.publish,
+    )
+
+    sync_result: dict[str, Any] | None = None
+    if req.publish:
+        if req.config is not None:
+            await save_pipeline_config(session, req.config, actor=actor)
+        if req.apply_runtime_sync and clean_git_ref:
+            sync_result = await sync_pipeline_runtime(clean_git_ref, sync_forgejo=req.sync_forgejo)
+            merged_p = dict(rel.payload_json or {})
+            merged_p["resolved_git_sha"] = sync_result.get("git_head_sha")
+            rel.payload_json = merged_p
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_pipeline_release" if req.publish else "create_pipeline_release",
+        target_type="eval_pipeline",
+        target_id=f"{EVAL_PIPELINE_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json={
+            **serialize_release(rel, include_payload=False),
+            "git_ref": clean_git_ref,
+            "runtime_synced": bool(sync_result),
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "idempotent": idempotent_hit,
+        "release": serialize_release(rel),
+        "runtime_sync": sync_result,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/pipeline/releases/{version}/publish")
+async def admin_publish_pipeline_release(
+    version: str,
+    req: PipelineReleasePublishRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await publish_release(
+        session,
+        asset_type=ASSET_TYPE_EVAL_PIPELINE,
+        asset_key=EVAL_PIPELINE_KEY,
+        version=version,
+        actor=actor,
+    )
+    payload = dict(rel.payload_json or {})
+    if isinstance(payload.get("config"), dict):
+        await save_pipeline_config(session, payload["config"], actor=actor)
+
+    sync_result: dict[str, Any] | None = None
+    git_ref = payload.get("git_ref")
+    if req.apply_runtime_sync and isinstance(git_ref, str) and git_ref.strip():
+        sync_result = await sync_pipeline_runtime(
+            git_ref,
+            sync_forgejo=bool(req.sync_forgejo or payload.get("sync_forgejo")),
+        )
+        payload["resolved_git_sha"] = sync_result.get("git_head_sha")
+        rel.payload_json = payload
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_pipeline_release",
+        target_type="eval_pipeline",
+        target_id=f"{EVAL_PIPELINE_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json={
+            **serialize_release(rel, include_payload=False),
+            "runtime_synced": bool(sync_result),
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "previous_active": prev_summary,
+        "runtime_sync": sync_result,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/pipeline/rollback")
+async def admin_rollback_pipeline_release(
+    req: PipelineRollbackRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await rollback_release(
+        session,
+        asset_type=ASSET_TYPE_EVAL_PIPELINE,
+        asset_key=EVAL_PIPELINE_KEY,
+        target_version=req.target_version,
+        actor=actor,
+    )
+    payload = dict(rel.payload_json or {})
+    if isinstance(payload.get("config"), dict):
+        await save_pipeline_config(session, payload["config"], actor=actor)
+
+    sync_result: dict[str, Any] | None = None
+    ref_to_sync = payload.get("resolved_git_sha") or payload.get("git_ref")
+    if req.apply_runtime_sync and isinstance(ref_to_sync, str) and ref_to_sync.strip():
+        sync_result = await sync_pipeline_runtime(ref_to_sync, sync_forgejo=req.sync_forgejo)
+
+    audit = AdminAuditLog(
+        actor=actor,
+        action="rollback_pipeline_release",
+        target_type="eval_pipeline",
+        target_id=f"{EVAL_PIPELINE_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json={
+            **serialize_release(rel, include_payload=False),
+            "runtime_synced": bool(sync_result),
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "rolled_back_from": prev_summary,
+        "runtime_sync": sync_result,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+# ---- 3. Privacy Policy & Terms of Service Releases ----
+
+
+@admin_router.get("/legal/releases")
+async def admin_list_legal_releases(
+    limit: int = Query(default=30, ge=1, le=100),
+    _principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_READ)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    active_doc = await get_active_legal_documents(session)
+    active_rel = await get_active_release(session, ASSET_TYPE_LEGAL_DOCUMENT, LEGAL_DOCUMENT_KEY)
+    releases = await list_releases(session, ASSET_TYPE_LEGAL_DOCUMENT, LEGAL_DOCUMENT_KEY, limit=limit)
+    return {
+        "active_version": active_rel.version if active_rel else active_doc["agreement_version"],
+        "active_source": "release" if active_rel else "builtin_default",
+        "active_documents": active_doc,
+        "builtin_default": get_legal_documents_payload(),
+        "items": [serialize_release(r) for r in releases],
+    }
+
+
+@admin_router.post("/legal/releases")
+async def admin_create_legal_release(
+    req: LegalReleaseCreateRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    current_doc = await get_active_legal_documents(session)
+    incoming = req.model_dump(
+        exclude={"actor", "reason", "version", "release_notes", "publish"},
+        exclude_none=True,
+    )
+    # Default agreement_version to the release version if not separately provided
+    if "agreement_version" not in incoming:
+        incoming["agreement_version"] = req.version.strip()
+    if "privacy" in incoming and "privacy_version" not in incoming:
+        incoming["privacy_version"] = incoming["agreement_version"]
+    if "terms" in incoming and "terms_version" not in incoming:
+        incoming["terms_version"] = incoming["agreement_version"]
+
+    payload = normalize_legal_documents_payload(incoming, base=current_doc)
+    # Strip transient runtime metadata keys before persisting
+    payload.pop("release_version", None)
+    payload.pop("published_at", None)
+
+    rel, idempotent_hit, prev_summary = await create_release(
+        session,
+        asset_type=ASSET_TYPE_LEGAL_DOCUMENT,
+        asset_key=LEGAL_DOCUMENT_KEY,
+        version=req.version,
+        payload=payload,
+        release_notes=req.release_notes,
+        actor=actor,
+        publish=req.publish,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_legal_release" if req.publish else "create_legal_release",
+        target_type="legal_document",
+        target_id=f"{LEGAL_DOCUMENT_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json={
+            **serialize_release(rel, include_payload=False),
+            "agreement_version": payload["agreement_version"],
+            "terms_version": payload["terms_version"],
+            "privacy_version": payload["privacy_version"],
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "idempotent": idempotent_hit,
+        "release": serialize_release(rel),
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/legal/releases/{version}/publish")
+async def admin_publish_legal_release(
+    version: str,
+    req: AssetPublishRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await publish_release(
+        session,
+        asset_type=ASSET_TYPE_LEGAL_DOCUMENT,
+        asset_key=LEGAL_DOCUMENT_KEY,
+        version=version,
+        actor=actor,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="publish_legal_release",
+        target_type="legal_document",
+        target_id=f"{LEGAL_DOCUMENT_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json=serialize_release(rel, include_payload=False),
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "previous_active": prev_summary,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+@admin_router.post("/legal/rollback")
+async def admin_rollback_legal_release(
+    req: AssetRollbackRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(PERM_ADMIN_PIPELINE_MANAGE)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    actor = _resolve_audit_actor(principal, req.actor)
+    rel, prev_summary = await rollback_release(
+        session,
+        asset_type=ASSET_TYPE_LEGAL_DOCUMENT,
+        asset_key=LEGAL_DOCUMENT_KEY,
+        target_version=req.target_version,
+        actor=actor,
+    )
+    audit = AdminAuditLog(
+        actor=actor,
+        action="rollback_legal_release",
+        target_type="legal_document",
+        target_id=f"{LEGAL_DOCUMENT_KEY}@{rel.version}",
+        reason=req.reason.strip(),
+        before_json=prev_summary or {},
+        after_json=serialize_release(rel, include_payload=False),
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(rel)
+    await session.refresh(audit)
+    return {
+        "ok": True,
+        "release": serialize_release(rel),
+        "rolled_back_from": prev_summary,
+        "actor": actor,
+        "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
