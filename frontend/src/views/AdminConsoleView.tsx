@@ -1226,6 +1226,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   const adminLoginSep = oidcLoginUrl.includes("?") ? "&" : "?";
   const adminConsentParams = `&agree_terms=1&major_outcome_opt_in=0&agreement_version=${AGREEMENT_VERSION}`;
   const adminGithubHref = `${oidcLoginUrl}${adminLoginSep}provider=github&next=/admin${adminConsentParams}`;
+  const adminAnnealingHref = `${oidcLoginUrl}${adminLoginSep}provider=annealing&next=/admin${adminConsentParams}`;
   const adminTashanHref = `${oidcLoginUrl}${adminLoginSep}provider=tashan&next=/admin${adminConsentParams}`;
 
   // Loading / Unauthenticated / Unauthorized gate
@@ -1260,7 +1261,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             <div className="space-y-5">
               <div className="space-y-1.5">
                 <h2 className="sw-serif text-[18px] font-medium" style={{ color: "var(--sw-ink)" }}>
-                  请先登录管理员账号
+                  请先登录 / 注册管理员账号
                 </h2>
                 <p className="text-[13px] leading-relaxed" style={{ color: "var(--sw-muted)" }}>
                   后台权限直接由统一身份系统的应用角色与细粒度权限（<code className="sw-mono text-[12px]">admin:read</code> /{" "}
@@ -1283,6 +1284,24 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     >
                       <IconShieldCheck size={14} />
                       <span>他山认证登录</span>
+                    </a>
+                    <a
+                      href={adminAnnealingHref}
+                      onClick={(e) => {
+                        if (!adminLegalAgreed) {
+                          e.preventDefault();
+                          setAdminLegalError(true);
+                        }
+                      }}
+                      className="sw-btn-glass"
+                      style={{
+                        backgroundColor: "rgba(255, 255, 255, 0.04)",
+                        color: "rgba(255, 255, 255, 0.56)",
+                        borderColor: "rgba(255, 255, 255, 0.08)",
+                      }}
+                    >
+                      <IconShieldCheck size={14} />
+                      <span>退火账号登录 / 注册</span>
                     </a>
                     <a
                       href={adminGithubHref}

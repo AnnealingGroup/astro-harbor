@@ -561,7 +561,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
               <div className="surface-panel space-y-3 p-5">
                 <div className="space-y-1">
                   <div className="text-sm font-semibold" style={{ color: "var(--ink-primary)" }}>
-                    选择认证方式登录
+                    选择认证方式登录 / 注册
                   </div>
                 </div>
                 <div className="flex flex-col gap-2.5 pt-1 sm:flex-row">
@@ -578,6 +578,24 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                   >
                     <IconShieldCheck size={14} />
                     <span>他山认证登录</span>
+                  </a>
+                  <a
+                    href={`${oidcLoginUrl}${oidcLoginUrl.includes("?") ? "&" : "?"}provider=annealing&agree_terms=1&major_outcome_opt_in=0&agreement_version=${AGREEMENT_VERSION}`}
+                    onClick={(e) => {
+                      if (!legalAgreed) {
+                        e.preventDefault();
+                        setLegalError(true);
+                      }
+                    }}
+                    className="interactive-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-medium"
+                    style={{
+                      backgroundColor: "rgba(255, 255, 255, 0.04)",
+                      color: "rgba(255, 255, 255, 0.56)",
+                      border: "1px solid rgba(255, 255, 255, 0.08)",
+                    }}
+                  >
+                    <IconShieldCheck size={14} />
+                    <span>退火账号登录 / 注册</span>
                   </a>
                   <a
                     href={`${oidcLoginUrl}${oidcLoginUrl.includes("?") ? "&" : "?"}provider=github&agree_terms=1&major_outcome_opt_in=0&agreement_version=${AGREEMENT_VERSION}`}

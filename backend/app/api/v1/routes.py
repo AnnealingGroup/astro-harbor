@@ -501,6 +501,7 @@ async def auth_config(session: AsyncSession = Depends(get_session)) -> dict[str,
         "oidc_login_url": "/api/v1/auth/oidc/login",
         "oidc_providers": [
             {"slug": "tashan", "label": "他山认证登录", "login_url": "/api/v1/auth/oidc/login?provider=tashan"},
+            {"slug": "annealing", "label": "退火账号登录 / 注册", "login_url": "/api/v1/auth/oidc/login?provider=annealing"},
             {"slug": "github", "label": "GitHub 认证登录", "login_url": "/api/v1/auth/oidc/login?provider=github"},
         ],
         "connect_pdp_enabled": oidc_enabled,
@@ -516,6 +517,7 @@ async def legal_documents(session: AsyncSession = Depends(get_session)) -> dict[
     return await get_active_legal_documents(session)
 
 
+# Only external upstream IdP slugs are forwarded to Connect; "annealing" uses Connect's native login/register page.
 _ALLOWED_OIDC_PROVIDERS = {"github", "tashan"}
 
 
