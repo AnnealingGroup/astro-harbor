@@ -145,10 +145,18 @@ def _print_solve_status(data: dict[str, Any]) -> None:
 
 
 def _print_author_status(data: dict[str, Any]) -> None:
-    print(f"Submission #{data.get('id')} [author]")
+    print(f"Submission #{data.get('id')} [author] ({data.get('version_tag') or 'v1'})")
     print(f"  Title      : {data.get('title')} (slug={data.get('task_slug')})")
-    print(f"  Track      : {data.get('target_track')}")
+    print(f"  Track      : {data.get('target_track')} | In Public Bank: {data.get('in_public_bank')}")
+    if data.get("parent_submission_id"):
+        print(f"  Parent ID  : #{data.get('parent_submission_id')} (tags={', '.join(data.get('tags') or [])})")
     print(f"  Status     : {data.get('status')} | Score: {data.get('score')} | Grade: {data.get('grade')} | Passed: {data.get('passed')}")
+    dedup = data.get("dedup")
+    if isinstance(dedup, dict):
+        print(
+            f"  Dedup      : duplicate={dedup.get('is_duplicate')} max_sim={dedup.get('max_similarity')} "
+            f"(paper={dedup.get('paper_path') or '-'})"
+        )
     review = data.get("review") or data.get("review_json") or {}
     if isinstance(review, dict):
         sci = review.get("scientific_review")
@@ -159,6 +167,15 @@ def _print_author_status(data: dict[str, Any]) -> None:
             s = scores.get("S")
             rev = sci.get("revision_level") or scores.get("revision_level")
             print(f"  L5 Review  : Q={q} T={t} S={s} revision={rev}")
+    checklist = data.get("checklist_feedback")
+    if isinstance(checklist, list) and checklist:
+        print("  Checklist  :")
+        for item in checklist:
+            code = item.get("code") or "-"
+            label = item.get("label") or ""
+            delta = item.get("delta")
+            delta_str = f"{delta:g}" if isinstance(delta, (int, float)) else str(delta or "")
+            print(f"    - {code} {label} {delta_str}")
     if data.get("error_message"):
         print(f"  Error      : {data.get('error_message')}")
 
@@ -206,6 +223,8 @@ def _cmd_submit(args: argparse.Namespace) -> int:
             target_track=args.target_track or "new-track",
             description=args.description or "",
             task_slug=args.task_slug or "",
+            parent_submission_id=args.parent_id,
+            tags=args.tags or "",
         )
         sub_id = resp.get("id") or resp.get("submission_id")
         kind = "author"
@@ -286,6 +305,118 @@ def _cmd_submissions(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_bank(args: argparse.Namespace) -> int:
+    client, _ = _make_client(args, require_key=False)
+    data = client.list_public_bank(limit=args.limit)
+    if args.json:
+        _print_json(data)
+        return 0
+    tasks = data.get("tasks") or []
+    if not tasks:
+        print("Public task bank is currently empty.")
+        return 0
+    for t in tasks:
+        rs = t.get("review_stats") or {}
+        print(
+            f"#{t.get('id'):<4} {t.get('version_tag', 'v1'):<4} score={t.get('score'):<6} "
+            f"grade={t.get('grade'):<2} reviews={rs.get('total', 0)} title={t.get('title')}"
+        )
+    return 0
+
+
+def _cmd_review(args: argparse.Namespace) -> int:
+    if args.list_only or (not args.summary and not args.submit):
+        client, _ = _make_client(args, require_key=False)
+        data = client.list_task_reviews(args.id)
+        if args.json:
+            _print_json(data)
+            return 0
+        revs = data.get("reviews") or []
+        print(f"Task #{args.id} ({data.get('task_title') or ''}) — {len(revs)} community review(s):")
+        for r in revs:
+            print(
+                f"  Review #{r.get('id')} [{r.get('review_type')}] status={r.get('status')} "
+                f"by {r.get('reviewer_display_name')}: {r.get('summary')}"
+            )
+        return 0
+
+    client, _ = _make_client(args, require_key=True)
+    code_text = ""
+    if args.code:
+        cp = Path(args.code).expanduser()
+        code_text = cp.read_text(encoding="utf-8") if cp.is_file() else args.code
+    bundle_path = Path(args.bundle).expanduser() if args.bundle else None
+    fork_path = Path(args.submit).expanduser() if args.submit else None
+    summary = (args.summary or (f"Improved version submitted for task #{args.id}" if fork_path else "")).strip()
+    resp = client.submit_community_review(
+        task_id=args.id,
+        summary=summary,
+        review_type=args.review_type,
+        title=args.title or "",
+        details=args.details or "",
+        counterexample_code=code_text,
+        tags=args.tags or "",
+        evidence_bundle_path=bundle_path,
+        fork_package_path=fork_path,
+        fork_title=args.title or "",
+    )
+    if args.json:
+        _print_json(resp)
+    else:
+        print(f"Submitted community review #{resp.get('id')} on task #{args.id} (type={resp.get('review_type')}, status={resp.get('status')})")
+        if resp.get("forked_submission_id"):
+            print(f"  Linked improved submission: #{resp.get('forked_submission_id')}")
+    return 0
+
+
+def _cmd_appeal(args: argparse.Namespace) -> int:
+    client, _ = _make_client(args, require_key=True)
+    codes = [c.strip() for c in (args.codes or "").split(",") if c.strip()]
+    resp = client.submit_appeal(
+        submission_id=args.id,
+        submission_type=args.type,
+        reason=args.reason,
+        checklist_codes=codes,
+        evidence=args.evidence or "",
+    )
+    if args.json:
+        _print_json(resp)
+    else:
+        print(f"Submitted appeal #{resp.get('id')} for {resp.get('submission_type')} #{resp.get('submission_id')} (status={resp.get('status')})")
+    return 0
+
+
+def _cmd_leaderboard(args: argparse.Namespace) -> int:
+    client, _ = _make_client(args, require_key=False)
+    data = client.get_leaderboard(args.type)
+    if args.json:
+        _print_json(data)
+        return 0
+    if args.type == "reviewer":
+        rows = data.get("leaderboard") or []
+        print(f"Reviewer Contribution Leaderboard ({len(rows)}):")
+        for r in rows[: args.limit]:
+            print(
+                f"  #{r.get('rank'):<3} {r.get('display_name'):<20} points={r.get('points'):<6} "
+                f"accepted={r.get('accepted_reviews')}/{r.get('total_reviews')}"
+            )
+    elif args.type == "author":
+        rows = data.get("leaderboard") or []
+        print(f"Task Authoring Quality Leaderboard ({len(rows)}):")
+        for idx, r in enumerate(rows[: args.limit], 1):
+            print(f"  #{idx:<3} score={r.get('score'):<6} grade={r.get('grade'):<2} title={r.get('title')}")
+    else:
+        tracks = data.get("bench_tracks") or {}
+        for tslug, tinfo in tracks.items():
+            if args.track and tslug != args.track:
+                continue
+            entries = (tinfo or {}).get("leaderboard") or []
+            print(f"Solve Track [{tslug}] ({len(entries)}):")
+            for idx, e in enumerate(entries[: args.limit], 1):
+                print(f"  #{idx:<3} score={e.get('score'):<6} team={e.get('team_name') or e.get('display_name') or e.get('handle')}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gaia",
@@ -323,6 +454,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.add_argument("--target-track", default="new-track", help="Target track (author track)")
     p_submit.add_argument("--description", default="", help="Task description (author track)")
     p_submit.add_argument("--task-slug", default="", help="Optional task slug (author track)")
+    p_submit.add_argument("--parent-id", type=int, help="Parent task ID when submitting an improved fork (v2)")
+    p_submit.add_argument("--tags", default="", help="Comma-separated tags (author track)")
     p_submit.add_argument("--model", help="Optional model name metadata (solve track)")
     p_submit.add_argument("--harness", help="Optional agent harness metadata (solve track)")
     p_submit.add_argument("--provider", help="Optional model provider metadata (solve track)")
@@ -342,6 +475,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_list.add_argument("--type", choices=("solve", "author"), default="solve", help="Submission type")
     p_list.add_argument("--limit", type=int, default=20, help="Max rows to display")
     p_list.set_defaults(func=_cmd_submissions)
+
+    # bank (Stage 2 passed public task bank)
+    p_bank = sub.add_parser("bank", help="Browse the public task bank (Stage 2 passed tasks open for review)")
+    p_bank.add_argument("--limit", type=int, default=20, help="Max tasks to display")
+    p_bank.set_defaults(func=_cmd_bank)
+
+    # review (Stage 3 community peer review / fork)
+    p_rev = sub.add_parser("review", help="View or initiate a community peer review on a public task")
+    p_rev.add_argument("--id", type=int, required=True, help="Target task submission ID")
+    p_rev.add_argument("--list", dest="list_only", action="store_true", help="List existing community reviews")
+    p_rev.add_argument("--type", dest="review_type", choices=("critique", "counterexample", "fork_improvement"), default="critique")
+    p_rev.add_argument("--title", default="", help="Short review title or improved task title")
+    p_rev.add_argument("--summary", default="", help="Review summary / issue description")
+    p_rev.add_argument("--details", default="", help="Detailed scientific or evaluator analysis")
+    p_rev.add_argument("--code", default="", help="Path to counterexample solution file or inline code")
+    p_rev.add_argument("--bundle", default="", help="Optional compressed evidence package (.zip/.tar.gz)")
+    p_rev.add_argument("--submit", default="", help="Path to improved Harbor task package (.zip/.tar.gz) for Path B fork")
+    p_rev.add_argument("--tags", default="", help="Comma-separated tags")
+    p_rev.set_defaults(func=_cmd_review)
+
+    # appeal (Stage 4 contestant dispute feedback)
+    p_app = sub.add_parser("appeal", help="Submit a contestant appeal / dispute for Editor review")
+    p_app.add_argument("--id", type=int, required=True, help="Submission ID")
+    p_app.add_argument("--type", choices=("author", "solve"), default="author", help="Submission type")
+    p_app.add_argument("--reason", required=True, help="Reason for appeal")
+    p_app.add_argument("--codes", default="", help="Comma-separated Checklist codes (e.g. T3,D1)")
+    p_app.add_argument("--evidence", default="", help="Supporting evidence or notes")
+    p_app.set_defaults(func=_cmd_appeal)
+
+    # leaderboard (solve / author / reviewer)
+    p_lb = sub.add_parser("leaderboard", help="View solve, authoring quality, or reviewer contribution leaderboard")
+    p_lb.add_argument("--type", choices=("solve", "author", "reviewer"), default="solve", help="Leaderboard type")
+    p_lb.add_argument("--track", default="", help="Filter solve track slug")
+    p_lb.add_argument("--limit", type=int, default=20, help="Max rows to display")
+    p_lb.set_defaults(func=_cmd_leaderboard)
 
     return parser
 

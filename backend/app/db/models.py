@@ -272,8 +272,120 @@ class TaskPackageSubmission(Base):
     passed: Mapped[bool] = mapped_column(Boolean, default=False)
     review_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parent_submission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    version_tag: Mapped[str] = mapped_column(String(32), default="v1")
+    tags_json: Mapped[list] = mapped_column(JSON, default=list)
+    dedup_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    checklist_feedback_json: Mapped[list] = mapped_column(JSON, default=list)
+    in_public_bank: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    effective_submission: Mapped[bool] = mapped_column(Boolean, default=True)
+    score_penalty_total: Mapped[float] = mapped_column(Float, default=0.0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskCommunityReview(Base):
+    """Stage 3: Public community peer review / discussion / counterexample / fork improvement."""
+
+    __tablename__ = "task_community_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_submission_id: Mapped[int] = mapped_column(ForeignKey("task_package_submissions.id"), index=True)
+    reviewer_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reviewer_handle: Mapped[str] = mapped_column(String(64), default="")
+    reviewer_display_name: Mapped[str] = mapped_column(String(128), default="")
+    review_type: Mapped[str] = mapped_column(String(32), default="critique")  # critique | counterexample | fork_improvement
+    title: Mapped[str] = mapped_column(String(200), default="")
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    details: Mapped[str] = mapped_column(Text, default="")
+    counterexample_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_bundle_uri: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    evidence_bundle_filename: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    evidence_bundle_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    forked_submission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    tags_json: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)  # open | accepted | rejected | superseded
+    verdict_note: Mapped[str] = mapped_column(Text, default="")
+    score_penalty: Mapped[float] = mapped_column(Float, default=0.0)
+    reviewer_points: Mapped[float] = mapped_column(Float, default=0.0)
+    triggered_patch_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    adjudicated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    adjudicated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PipelinePatchRule(Base):
+    """Stage 4: Editor / RSI Loop forward-compatible Checklist patch rules (e.g. D1: 题目过于简单 -5)."""
+
+    __tablename__ = "pipeline_patch_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    category: Mapped[str] = mapped_column(String(32), default="deduction")  # deduction | veto | check | quality | taste
+    title: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    default_delta: Mapped[float] = mapped_column(Float, default=-5.0)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    source_review_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="editor")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ScientificTeamNote(Base):
+    """Stage 4: Scientific team review opinions, revision suggestions, assignments, and retrospectives."""
+
+    __tablename__ = "scientific_team_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_submission_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    author_name: Mapped[str] = mapped_column(String(64), default="editor")
+    role: Mapped[str] = mapped_column(String(32), default="scientist")  # editor | scientist | reviewer
+    note_type: Mapped[str] = mapped_column(String(32), default="review_opinion")  # review_opinion | revision_suggestion | assignment | retrospective
+    assignee: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(24), default="open", index=True)  # open | in_progress | resolved
+    content: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SubmissionAppeal(Base):
+    """Stage 4: Contestant appeal / dispute channel (via CLI `gaia appeal` or Web)."""
+
+    __tablename__ = "submission_appeals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    submission_type: Mapped[str] = mapped_column(String(24), default="author", index=True)  # author | solve
+    submission_id: Mapped[int] = mapped_column(Integer, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_handle: Mapped[str] = mapped_column(String(64), default="")
+    user_display_name: Mapped[str] = mapped_column(String(128), default="")
+    reason: Mapped[str] = mapped_column(Text)
+    checklist_codes_json: Mapped[list] = mapped_column(JSON, default=list)
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)  # pending | under_review | upheld | dismissed
+    editor_response: Mapped[str] = mapped_column(Text, default="")
+    score_adjustment: Mapped[float] = mapped_column(Float, default=0.0)
+    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LeaderboardRefreshRun(Base):
+    """Scheduled (daily 18:00 Asia/Shanghai) and manual leaderboard refresh audit log."""
+
+    __tablename__ = "leaderboard_refresh_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trigger_type: Mapped[str] = mapped_column(String(24), default="scheduled")  # scheduled | manual
+    triggered_by: Mapped[str] = mapped_column(String(64), default="scheduler")
+    schedule_time: Mapped[str] = mapped_column(String(64), default="18:00 Asia/Shanghai")
+    solve_entries_count: Mapped[int] = mapped_column(Integer, default=0)
+    author_entries_count: Mapped[int] = mapped_column(Integer, default=0)
+    reviewer_entries_count: Mapped[int] = mapped_column(Integer, default=0)
+    summary_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
 class AdminAuditLog(Base):

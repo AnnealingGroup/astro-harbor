@@ -52,6 +52,14 @@ async def init_db() -> None:
             "ALTER TABLE submissions ADD COLUMN submission_mode VARCHAR(32) DEFAULT 'multipart'",
             "ALTER TABLE model_eval_runs ADD COLUMN trust_tier VARCHAR(32) DEFAULT 'Verified-Container'",
             "ALTER TABLE model_eval_runs ADD COLUMN trace_attestation_json JSON",
+            "ALTER TABLE task_package_submissions ADD COLUMN parent_submission_id INTEGER",
+            "ALTER TABLE task_package_submissions ADD COLUMN version_tag VARCHAR(32) DEFAULT 'v1'",
+            "ALTER TABLE task_package_submissions ADD COLUMN tags_json JSON DEFAULT '[]'",
+            "ALTER TABLE task_package_submissions ADD COLUMN dedup_json JSON",
+            "ALTER TABLE task_package_submissions ADD COLUMN checklist_feedback_json JSON DEFAULT '[]'",
+            "ALTER TABLE task_package_submissions ADD COLUMN in_public_bank BOOLEAN DEFAULT 0",
+            "ALTER TABLE task_package_submissions ADD COLUMN effective_submission BOOLEAN DEFAULT 1",
+            "ALTER TABLE task_package_submissions ADD COLUMN score_penalty_total REAL DEFAULT 0.0",
         ):
             try:
                 await conn.execute(text(stmt))

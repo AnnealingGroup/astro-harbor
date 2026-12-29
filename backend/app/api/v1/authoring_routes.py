@@ -29,6 +29,12 @@ from backend.app.services.connect_auth import (
     is_connect_configured,
 )
 from backend.app.services.pipeline_config import get_active_pipeline_config
+from backend.app.services.review_governance import (
+    build_checklist_feedback,
+    compute_task_dedup,
+    extract_dedup_corpus,
+    get_governance_config,
+)
 from backend.app.services.teams import get_team_map_for_users
 from backend.app.services.rate_limit import client_ip, enforce_rate_limit
 from backend.app.services.storage import LocalArtifactStore
@@ -79,10 +85,33 @@ def _serialize_package(
     else:
         review_payload = {
             k: review.get(k)
-            for k in ("schema_version", "score", "grade", "passed", "critical_ok", "summary", "stages")
+            for k in (
+                "schema_version",
+                "score",
+                "grade",
+                "passed",
+                "critical_ok",
+                "summary",
+                "stages",
+                "scoring_basis",
+                "gate_score",
+                "gate_passed",
+                "format_gate",
+                "paper_asset",
+            )
             if k in review
         }
-    can_download = bool(viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"}))
+        sci = review.get("scientific_review")
+        if isinstance(sci, dict):
+            review_payload["scientific_review"] = {
+                "scores": sci.get("scores"),
+                "revision_level": sci.get("revision_level"),
+                "veto_check": sci.get("veto_check"),
+                "summary": sci.get("summary"),
+            }
+    in_bank = bool(pkg.in_public_bank or (pkg.status == "COMPLETED" and pkg.passed))
+    can_download = bool(in_bank or (viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"})))
+    checklist = pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) and pkg.checklist_feedback_json else build_checklist_feedback(raw_review)
     return {
         "id": pkg.id,
         "user_id": pkg.user_id,
@@ -105,12 +134,24 @@ def _serialize_package(
         "score": round(float(pkg.score or 0.0), 2),
         "grade": pkg.grade,
         "passed": bool(pkg.passed),
+        "parent_submission_id": pkg.parent_submission_id,
+        "version_tag": pkg.version_tag or "v1",
+        "tags": pkg.tags_json if isinstance(pkg.tags_json, list) else [],
+        "dedup": pkg.dedup_json if isinstance(pkg.dedup_json, dict) else None,
+        "checklist_feedback": checklist,
+        "in_public_bank": in_bank,
+        "effective_submission": bool(pkg.effective_submission if pkg.effective_submission is not None else True),
+        "score_penalty_total": round(float(pkg.score_penalty_total or 0.0), 2),
         "error_message": pkg.error_message,
         "created_at": _iso(pkg.created_at),
         "reviewed_at": _iso(pkg.reviewed_at),
         "review": review_payload,
         "can_download": can_download,
-        "download_url": f"/api/v1/task-authoring/submissions/{pkg.id}/package",
+        "download_url": (
+            f"/api/v1/task-authoring/bank/{pkg.id}/bundle"
+            if in_bank
+            else f"/api/v1/task-authoring/submissions/{pkg.id}/package"
+        ),
     }
 
 
@@ -241,6 +282,19 @@ async def create_task_package_submission(
         raise HTTPException(status_code=400, detail="Upload must use multipart/form-data with package_file")
 
     form = await request.form()
+    gov_cfg, _, _, _ = await get_governance_config(session)
+    raw_parent = str(form.get("parent_submission_id") or form.get("review_of_id") or "").strip()
+    parent_submission_id: int | None = None
+    if raw_parent:
+        try:
+            parent_submission_id = int(raw_parent)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="parent_submission_id must be an integer") from exc
+
+    if gov_cfg.get("submission_frozen") and parent_submission_id is None:
+        reason = gov_cfg.get("freeze_reason") or "当前处于集中 Review 窗口，新题提交已冻结（仅开放社区 Review）"
+        raise HTTPException(status_code=423, detail=reason)
+
     package_file = form.get("package_file")
     if package_file is None or not hasattr(package_file, "read"):
         raise HTTPException(status_code=400, detail="Missing package_file")
@@ -279,6 +333,59 @@ async def create_task_package_submission(
         slug = f"task-{secrets.token_hex(3)}"
 
     sha256 = hashlib.sha256(data).hexdigest()
+    corpus_text, paper_info = extract_dedup_corpus(data, base_filename, title, description)
+    dedup_result = await compute_task_dedup(
+        session,
+        package_sha256=sha256,
+        title=title,
+        description=description,
+        corpus_text=corpus_text,
+        paper_info=paper_info,
+        threshold=float(gov_cfg.get("dedup_threshold", 0.80)),
+        parent_submission_id=parent_submission_id,
+    )
+    is_effective = not bool(dedup_result.get("is_duplicate"))
+
+    # Effective submission cap check (when enabled in governance config)
+    max_eff = int(gov_cfg.get("max_effective_submissions", 3))
+    if max_eff > 0 and gov_cfg.get("enforce_effective_cap") and is_effective and parent_submission_id is None:
+        prior_eff = (
+            await session.execute(
+                select(TaskPackageSubmission.id).where(
+                    TaskPackageSubmission.user_id == user.id,
+                    TaskPackageSubmission.effective_submission.is_(True),
+                    TaskPackageSubmission.status != "FAILED",
+                )
+            )
+        ).scalars().all()
+        if len(prior_eff) >= max_eff:
+            raise HTTPException(
+                status_code=429,
+                detail=f"已达到有效提交上限（{max_eff} 次去重有效提交）",
+            )
+
+    version_tag = str(form.get("version_tag") or "").strip()[:32]
+    tags: list[str] = []
+    raw_tags = str(form.get("tags") or "").strip()
+    if raw_tags:
+        tags = [t.strip()[:32] for t in raw_tags.split(",") if t.strip()][:10]
+    if paper_info.get("format") == "pdf" and "paper-pdf" not in tags:
+        tags.append("paper-pdf")
+    if parent_submission_id is not None:
+        if "review-fork" not in tags:
+            tags.append("review-fork")
+        if not version_tag:
+            siblings = (
+                await session.execute(
+                    select(TaskPackageSubmission.id).where(
+                        TaskPackageSubmission.parent_submission_id == parent_submission_id
+                    )
+                )
+            ).scalars().all()
+            version_tag = f"v{len(siblings) + 2}"
+    elif not version_tag:
+        version_tag = "v1"
+
     pkg = TaskPackageSubmission(
         user_id=user.id,
         title=title,
@@ -293,6 +400,12 @@ async def create_task_package_submission(
         score=0.0,
         grade="D",
         passed=False,
+        parent_submission_id=parent_submission_id,
+        version_tag=version_tag,
+        tags_json=tags,
+        dedup_json=dedup_result,
+        effective_submission=is_effective,
+        in_public_bank=False,
     )
     session.add(pkg)
     await session.commit()
@@ -307,6 +420,11 @@ async def create_task_package_submission(
         "status": pkg.status,
         "task_slug": pkg.task_slug,
         "target_track": pkg.target_track,
+        "version_tag": pkg.version_tag,
+        "parent_submission_id": pkg.parent_submission_id,
+        "tags": pkg.tags_json,
+        "dedup": dedup_result,
+        "effective_submission": is_effective,
         "package_sha256": sha256,
         "poll_url": f"/api/v1/task-authoring/submissions/{pkg.id}",
     }
@@ -428,6 +546,11 @@ _ALLOWED_REVIEW_KEYS = {
     "checks",
     "dynamic_eval",
     "scientific_review",
+    "scoring_basis",
+    "gate_score",
+    "gate_passed",
+    "format_gate",
+    "paper_asset",
 }
 
 
@@ -495,6 +618,11 @@ async def internal_task_authoring_ci_callback(
         pkg.status = "COMPLETED"
         pkg.error_message = None
         pkg.reviewed_at = utcnow()
+        pkg.in_public_bank = bool(pkg.passed)
+        pkg.checklist_feedback_json = build_checklist_feedback(
+            sanitized_review,
+            existing_feedback=pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) else None,
+        )
     else:
         pkg.status = "FAILED"
         pkg.error_message = (payload.error_message or "沙箱质检失败")[:500]

@@ -10,6 +10,7 @@ type ApiCategory =
   | "all"
   | "official-tasks"
   | "pipeline"
+  | "review-rsi"
   | "legal"
   | "submissions"
   | "rbac-audit";
@@ -150,6 +151,83 @@ const ENDPOINTS: ApiEndpointDoc[] = [
     permission: "admin:pipeline:manage",
     summary: "回滚私有评测 Pipeline 至上一稳定版本或指定版本。",
     bodyExample: JSON.stringify({ reason: "回滚 Pipeline 配置", apply_runtime_sync: false }, null, 2),
+  },
+
+  // Stage 3 & 4: Community Review, RSI Loop, Science Notes, Appeals & Daily Refresh
+  {
+    id: "rev-gov-get",
+    category: "review-rsi",
+    method: "GET",
+    path: "/api/v1/admin/governance",
+    permission: "admin:read",
+    summary: "查看 Review 窗口/提交冻结状态、去重阈值、有效提交上限及每日 18:00 定时刷新记录。",
+    tryGetPath: "/admin/governance",
+  },
+  {
+    id: "rev-gov-put",
+    category: "review-rsi",
+    method: "PUT",
+    path: "/api/v1/admin/governance",
+    permission: "admin:pipeline:manage",
+    summary: "更新固定时段 Review 窗口、提交冻结开关、去重阈值与 Reviewer 贡献积分配置。",
+    bodyExample: JSON.stringify(
+      { governance: { submission_frozen: false, review_window_active: true, dedup_threshold: 0.8, max_effective_submissions: 3, default_reviewer_points: 10 }, reason: "更新 Review 窗口" },
+      null,
+      2
+    ),
+  },
+  {
+    id: "rev-list",
+    category: "review-rsi",
+    method: "GET",
+    path: "/api/v1/admin/reviews",
+    permission: "admin:read",
+    summary: "列出所有社区同行 Review（含反例代码、证据包与改进版 Fork 关联）。",
+    tryGetPath: "/admin/reviews?limit=20",
+  },
+  {
+    id: "rev-adjudicate",
+    category: "review-rsi",
+    method: "POST",
+    path: "/api/v1/admin/reviews/{review_id}/adjudicate",
+    permission: "admin:override",
+    summary: "Editor 仲裁社区 Review：采纳后对原题扣分、授予 Reviewer +10 积分，并可一键沉淀 RSI Loop 补丁规则。",
+    bodyExample: JSON.stringify({ decision: "accepted", verdict_note: "核实成立", score_penalty: 10, reviewer_points: 10, patch_code: "D1", create_patch_rule: false }, null, 2),
+  },
+  {
+    id: "rsi-rules",
+    category: "review-rsi",
+    method: "GET",
+    path: "/api/v1/admin/rsi/patch-rules",
+    permission: "admin:read",
+    summary: "查看前向兼容 Checklist 补丁规则库（D1 题目过于简单等）。",
+    tryGetPath: "/admin/rsi/patch-rules",
+  },
+  {
+    id: "sci-notes",
+    category: "review-rsi",
+    method: "GET",
+    path: "/api/v1/admin/science-notes",
+    permission: "admin:read",
+    summary: "查看与记录科学团队评审意见、修改建议、分工指派与复盘记录。",
+    tryGetPath: "/admin/science-notes?limit=20",
+  },
+  {
+    id: "appeals-list",
+    category: "review-rsi",
+    method: "GET",
+    path: "/api/v1/admin/appeals",
+    permission: "admin:read",
+    summary: "查看参赛者通过 CLI（gaia appeal）或网页提交的评审异议与仲裁结果。",
+    tryGetPath: "/admin/appeals?limit=20",
+  },
+  {
+    id: "lb-refresh",
+    category: "review-rsi",
+    method: "POST",
+    path: "/api/v1/admin/leaderboard/refresh",
+    permission: "admin:pipeline:manage",
+    summary: "手动立即触发三榜刷新与公开题库同步（配合每日 18:00 定时任务）。",
   },
 
   // Legal & Privacy
@@ -410,6 +488,7 @@ export const AdminApiDocsPanel: React.FC<AdminApiDocsPanelProps> = ({ adminKey, 
               { id: "all" as ApiCategory, label: `全部 (${ENDPOINTS.length})` },
               { id: "official-tasks" as ApiCategory, label: "官方两道题" },
               { id: "pipeline" as ApiCategory, label: "私有评测 Pipeline" },
+              { id: "review-rsi" as ApiCategory, label: "Review 与 RSI Loop" },
               { id: "legal" as ApiCategory, label: "隐私与服务协议" },
               { id: "submissions" as ApiCategory, label: "提交与复核" },
               { id: "rbac-audit" as ApiCategory, label: "鉴权与审计" },

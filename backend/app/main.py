@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -15,11 +16,16 @@ import backend.app.db.session as db_session
 from backend.app.api.v1.authoring_routes import router as authoring_router
 from backend.app.api.v1.authoring_routes import run_task_package_review
 from backend.app.api.v1.admin_routes import admin_router
+from backend.app.api.v1.review_routes import review_router
 from backend.app.api.v1.routes import _run_verification_job, router as v1_router
 from backend.app.config import settings
 from backend.app.db.models import Submission, TaskPackageSubmission
 from backend.app.services.protocol import build_llms_txt
 from backend.app.services.queue import InProcessQueueBackend
+from backend.app.services.review_governance import (
+    daily_leaderboard_refresh_loop,
+    ensure_default_rsi_rules,
+)
 from backend.app.services.seed import seed_initial_data
 
 _REQ_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
@@ -41,6 +47,8 @@ async def lifespan(app: FastAPI):
     await db_session.init_db()
     async with db_session.AsyncSessionLocal() as session:
         await seed_initial_data(session)
+        await ensure_default_rsi_rules(session)
+        await session.commit()
         stale_subs = (
             await session.execute(
                 select(Submission.id).where(Submission.status.in_(["QUEUED", "RUNNING"]))
@@ -58,9 +66,15 @@ async def lifespan(app: FastAPI):
         await queue.enqueue(lambda sub_id=sid: _run_verification_job(sub_id))
     for pid in stale_packages:
         await queue.enqueue(lambda pkg_id=pid: run_task_package_review(pkg_id))
+    refresh_task = asyncio.create_task(daily_leaderboard_refresh_loop(db_session.AsyncSessionLocal))
     try:
         yield
     finally:
+        refresh_task.cancel()
+        try:
+            await refresh_task
+        except asyncio.CancelledError:
+            pass
         await queue.shutdown()
 
 
@@ -123,3 +137,4 @@ app.add_middleware(
 app.include_router(v1_router)
 app.include_router(admin_router)
 app.include_router(authoring_router)
+app.include_router(review_router)

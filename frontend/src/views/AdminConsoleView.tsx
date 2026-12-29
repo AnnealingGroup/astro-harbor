@@ -21,6 +21,7 @@ import { IconCheck, IconShieldCheck, IconX } from "../components/icons/Icons";
 import { IconAnnealingLogo, IconGitHubLogo, IconTashanLogo } from "../components/icons/BrandIcons";
 import { ManagedAssetsPanel } from "../components/admin/ManagedAssetsPanel";
 import { AdminApiDocsPanel } from "../components/admin/AdminApiDocsPanel";
+import { ReviewGovernancePanel } from "../components/admin/ReviewGovernancePanel";
 import { AGREEMENT_VERSION, LegalConsentBox, PoweredByCorner } from "../components/ui/LegalConsentBox";
 
 interface AdminConsoleViewProps {
@@ -34,7 +35,7 @@ interface AdminConsoleViewProps {
 
 const BREAK_GLASS_STORAGE = "astro_admin_break_glass_key";
 
-type AdminTab = "submissions" | "author" | "teams" | "pipeline" | "assets" | "api-docs" | "audit" | "connect";
+type AdminTab = "submissions" | "author" | "reviews" | "teams" | "pipeline" | "assets" | "api-docs" | "audit" | "connect";
 
 function formatErrorMessage(err: unknown): { status?: number; message: string } {
   if (err instanceof ApiError) {
@@ -352,6 +353,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       if (
         sec === "submissions" ||
         sec === "author" ||
+        sec === "reviews" ||
         sec === "teams" ||
         sec === "pipeline" ||
         sec === "assets" ||
@@ -1722,6 +1724,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     ? [
                         { id: "submissions" as AdminTab, label: `解题提交 (${solveTotal})` },
                         { id: "author" as AdminTab, label: `出题提交 (${authorTotal})` },
+                        { id: "reviews" as AdminTab, label: "Review 与仲裁" },
                         { id: "teams" as AdminTab, label: `队伍与用户 (${overview?.teams_total ?? teamsTotal})` },
                         { id: "pipeline" as AdminTab, label: "Pipeline 配置" },
                         { id: "assets" as AdminTab, label: "资产发布管控" },
@@ -2891,6 +2894,21 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </form>
             )}
           </div>
+        )}
+
+        {/* Stage 3 & 4: Community Reviews, RSI Loop, Science Team Notes & Appeals */}
+        {activeTab === "reviews" && canRead && (
+          <ReviewGovernancePanel
+            adminKey={breakGlassKey || undefined}
+            canOverride={canOverride}
+            canManagePipeline={canManagePipeline}
+            onToast={(msg) => setToast(msg)}
+            onAuditChanged={() => {
+              if (canViewAudit) {
+                void loadAuditOnly(1);
+              }
+            }}
+          />
         )}
 
         {/* Managed Private Assets (Official Tasks, Private Eval Pipeline, Legal/Privacy) */}
