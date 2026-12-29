@@ -482,6 +482,7 @@ async def task_authoring_leaderboard(
     ).all()
     if dedup:
         parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in rows}
+        referenced_parents = {int(pid) for pid in parent_by_id.values() if pid is not None}
 
         def _lineage_key(pkg: TaskPackageSubmission) -> str:
             cur = pkg.id
@@ -489,7 +490,7 @@ async def task_authoring_leaderboard(
             while parent_by_id.get(cur) and cur not in seen:
                 seen.add(cur)
                 cur = int(parent_by_id[cur])
-            if cur != pkg.id or pkg.parent_submission_id:
+            if cur != pkg.id or pkg.parent_submission_id or cur in referenced_parents:
                 return f"root:{cur}"
             slug = (pkg.task_slug or "").strip().lower()
             if slug:
