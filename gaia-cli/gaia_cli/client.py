@@ -105,15 +105,21 @@ class GaiaClient:
         payload: dict[str, Any] = {
             "track": track,
             "mode": "inline_script",
+            "script_filename": script_path.name,
             "script_content": script_text,
         }
+        if track in {"exoplanet-triage", "compact-object-triage"}:
+            payload["competition"] = "astro-triage-bench-v3"
         agent_meta: dict[str, str] = {}
         if model_name:
             agent_meta["model"] = model_name
+            payload["model_name"] = model_name
         if agent_harness:
             agent_meta["framework"] = agent_harness
+            payload["agent_harness"] = agent_harness
         if model_provider:
             agent_meta["provider"] = model_provider
+            payload["model_provider"] = model_provider
         if agent_meta:
             payload["agent_metadata"] = agent_meta
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

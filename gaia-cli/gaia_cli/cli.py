@@ -15,8 +15,16 @@ from .client import GaiaAPIError, GaiaClient
 from .config import DEFAULT_API_URL, GaiaConfig, clear_config, load_config, mask_key, save_config
 
 AUTHOR_TRACK_ALIASES = {"author", "task-authoring", "authoring"}
-TERMINAL_SOLVE_STATES = {"VERIFIED", "FAILED", "CHALLENGE_WINDOW", "CROSS_CONFIRMED", "REJECTED"}
+TERMINAL_SOLVE_STATES = {"VERIFIED", "FAILED", "CHALLENGE_WINDOW", "CROSS_CONFIRMED", "REJECTED", "REFUTED", "ZEROED", "ERROR"}
 TERMINAL_AUTHOR_STATES = {"COMPLETED", "FAILED"}
+
+
+def _fmt_score(val: Any, width: int = 6) -> str:
+    if val is None:
+        return f"{'-':<{width}}"
+    if isinstance(val, float):
+        return f"{val:<{width}.2f}"
+    return f"{str(val):<{width}}"
 
 
 def _print_json(obj: Any) -> None:
@@ -48,17 +56,30 @@ def _cmd_auth_login(args: argparse.Namespace) -> int:
 
     client = GaiaClient(api_url, api_key)
     me = client.auth_me()
-    if not me.get("authenticated"):
+    is_authed = bool(me.get("authenticated") or me.get("handle") or me.get("id"))
+    if not is_authed:
         print("Error: API key was rejected by server.", file=sys.stderr)
         return 1
 
     saved_path = save_config(GaiaConfig(api_url=api_url, api_key=api_key))
-    if args.json:
+    if getattr(args, "json", False):
         _print_json({"saved": str(saved_path), "api_url": client.base_url, "me": me})
     else:
-        user = me.get("user") or {}
-        print(f"Authenticated as {user.get('username') or user.get('email') or 'user'} ({client.base_url})")
+        user = me.get("user") if isinstance(me.get("user"), dict) else me
+        uname = user.get("username") or user.get("handle") or user.get("display_name") or user.get("email") or "user"
+        print(f"Authenticated as {uname} ({client.base_url})")
         print(f"Saved credentials to {saved_path} (mode 0600)")
+        ag = me.get("agreement")
+        if isinstance(ag, dict):
+            if ag.get("confirmed"):
+                print(f"Agreement     : confirmed (v={ag.get('agreement_version')})")
+            else:
+                req_v = ag.get("required_version") or ag.get("agreement_version") or "latest"
+                print(
+                    f"Warning       : Competition agreement NOT confirmed (required v={req_v}). "
+                    f"Submissions will be rejected with HTTP 403 until you sign in and confirm at {client.base_url}",
+                    file=sys.stderr,
+                )
     return 0
 
 
@@ -120,7 +141,7 @@ def _cmd_tracks(args: argparse.Namespace) -> int:
         "author_track": "author",
         "tasks": tasks,
         "authoring_prompt_url": f"{client.base_url}/api/v1/task-authoring/prompt",
-        "authoring_spec_version": spec.get("schema_version") if isinstance(spec, dict) else None,
+        "authoring_spec_version": (spec.get("schema_version") or spec.get("version")) if isinstance(spec, dict) else None,
     }
     if args.json:
         _print_json(payload)
@@ -396,15 +417,20 @@ def _cmd_leaderboard(args: argparse.Namespace) -> int:
         rows = data.get("leaderboard") or []
         print(f"Reviewer Contribution Leaderboard ({len(rows)}):")
         for r in rows[: args.limit]:
+            rank = r.get("rank") if r.get("rank") is not None else "-"
+            name = str(r.get("display_name") or r.get("handle") or "-")
+            pts = _fmt_score(r.get("points"), 6)
             print(
-                f"  #{r.get('rank'):<3} {r.get('display_name'):<20} points={r.get('points'):<6} "
-                f"accepted={r.get('accepted_reviews')}/{r.get('total_reviews')}"
+                f"  #{str(rank):<3} {name:<20} points={pts} "
+                f"accepted={r.get('accepted_reviews', 0)}/{r.get('total_reviews', 0)}"
             )
     elif args.type == "author":
         rows = data.get("leaderboard") or []
         print(f"Task Authoring Quality Leaderboard ({len(rows)}):")
         for idx, r in enumerate(rows[: args.limit], 1):
-            print(f"  #{idx:<3} score={r.get('score'):<6} grade={r.get('grade'):<2} title={r.get('title')}")
+            sc = _fmt_score(r.get("score"), 6)
+            gr = str(r.get("grade") or "-")
+            print(f"  #{idx:<3} score={sc} grade={gr:<2} title={r.get('title')}")
     else:
         tracks = data.get("bench_tracks") or {}
         for tslug, tinfo in tracks.items():
@@ -413,41 +439,52 @@ def _cmd_leaderboard(args: argparse.Namespace) -> int:
             entries = (tinfo or {}).get("leaderboard") or []
             print(f"Solve Track [{tslug}] ({len(entries)}):")
             for idx, e in enumerate(entries[: args.limit], 1):
-                print(f"  #{idx:<3} score={e.get('score'):<6} team={e.get('team_name') or e.get('display_name') or e.get('handle')}")
+                raw_score = e.get("score_100")
+                if raw_score is None:
+                    raw_score = e.get("score")
+                if raw_score is None:
+                    raw_score = e.get("reward")
+                sc = _fmt_score(raw_score, 6)
+                team = e.get("team_name") or e.get("display_name") or e.get("handle") or "-"
+                print(f"  #{idx:<3} score={sc} team={team}")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--api-url", default=argparse.SUPPRESS, help=f"Override API base URL (default: {DEFAULT_API_URL})")
+    common.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="Output machine-readable JSON")
+
     parser = argparse.ArgumentParser(
         prog="gaia",
         description="Gaia AI4S Competition minimal CLI (auth / submit / status — zero admin surface)",
     )
     parser.add_argument("--version", action="version", version=f"gaia-cli {__version__}")
-    parser.add_argument("--api-url", help=f"Override API base URL (default: {DEFAULT_API_URL})")
-    parser.add_argument("--json", action="store_true", help="Output machine-readable JSON")
+    parser.add_argument("--api-url", default=None, help=f"Override API base URL (default: {DEFAULT_API_URL})")
+    parser.add_argument("--json", action="store_true", default=False, help="Output machine-readable JSON")
 
     sub = parser.add_subparsers(dest="command", required=True)
 
     # auth
-    p_auth = sub.add_parser("auth", help="Manage API key authentication")
+    p_auth = sub.add_parser("auth", parents=[common], help="Manage API key authentication")
     auth_sub = p_auth.add_subparsers(dest="auth_command", required=True)
 
-    p_login = auth_sub.add_parser("login", help="Verify and store API key locally")
+    p_login = auth_sub.add_parser("login", parents=[common], help="Verify and store API key locally")
     p_login.add_argument("--api-key", help="Connect PAT or astro_ API key")
     p_login.set_defaults(func=_cmd_auth_login)
 
-    p_status = auth_sub.add_parser("status", help="Show current authentication status")
+    p_status = auth_sub.add_parser("status", parents=[common], help="Show current authentication status")
     p_status.set_defaults(func=_cmd_auth_status)
 
-    p_logout = auth_sub.add_parser("logout", help="Remove locally stored credentials")
+    p_logout = auth_sub.add_parser("logout", parents=[common], help="Remove locally stored credentials")
     p_logout.set_defaults(func=_cmd_auth_logout)
 
     # tracks
-    p_tracks = sub.add_parser("tracks", help="List available solve and authoring tracks")
+    p_tracks = sub.add_parser("tracks", parents=[common], help="List available solve and authoring tracks")
     p_tracks.set_defaults(func=_cmd_tracks)
 
     # submit
-    p_submit = sub.add_parser("submit", help="Submit a solve script (.py) or authoring package (.zip/.tar.gz)")
+    p_submit = sub.add_parser("submit", parents=[common], help="Submit a solve script (.py) or authoring package (.zip/.tar.gz)")
     p_submit.add_argument("--track", required=True, help="Track slug (e.g. exoplanet-triage, compact-object-triage, author)")
     p_submit.add_argument("file", help="Path to predict.py or Harbor task package (.zip/.tar.gz)")
     p_submit.add_argument("--title", help="Task title (author track)")
@@ -465,24 +502,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_submit.set_defaults(func=_cmd_submit)
 
     # status
-    p_st = sub.add_parser("status", help="Inspect a submission status and evaluation report")
+    p_st = sub.add_parser("status", parents=[common], help="Inspect a submission status and evaluation report")
     p_st.add_argument("submission_id", type=int, help="Submission ID")
     p_st.add_argument("--type", choices=("solve", "author"), default="solve", help="Submission type")
     p_st.set_defaults(func=_cmd_status)
 
     # submissions
-    p_list = sub.add_parser("submissions", help="List recent submissions")
+    p_list = sub.add_parser("submissions", parents=[common], help="List recent submissions")
     p_list.add_argument("--type", choices=("solve", "author"), default="solve", help="Submission type")
     p_list.add_argument("--limit", type=int, default=20, help="Max rows to display")
     p_list.set_defaults(func=_cmd_submissions)
 
     # bank (Stage 2 passed public task bank)
-    p_bank = sub.add_parser("bank", help="Browse the public task bank (Stage 2 passed tasks open for review)")
+    p_bank = sub.add_parser("bank", parents=[common], help="Browse the public task bank (Stage 2 passed tasks open for review)")
     p_bank.add_argument("--limit", type=int, default=20, help="Max tasks to display")
     p_bank.set_defaults(func=_cmd_bank)
 
     # review (Stage 3 community peer review / fork)
-    p_rev = sub.add_parser("review", help="View or initiate a community peer review on a public task")
+    p_rev = sub.add_parser("review", parents=[common], help="View or initiate a community peer review on a public task")
     p_rev.add_argument("--id", type=int, required=True, help="Target task submission ID")
     p_rev.add_argument("--list", dest="list_only", action="store_true", help="List existing community reviews")
     p_rev.add_argument("--type", dest="review_type", choices=("critique", "counterexample", "fork_improvement"), default="critique")
@@ -496,7 +533,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.set_defaults(func=_cmd_review)
 
     # appeal (Stage 4 contestant dispute feedback)
-    p_app = sub.add_parser("appeal", help="Submit a contestant appeal / dispute for Editor review")
+    p_app = sub.add_parser("appeal", parents=[common], help="Submit a contestant appeal / dispute for Editor review")
     p_app.add_argument("--id", type=int, required=True, help="Submission ID")
     p_app.add_argument("--type", choices=("author", "solve"), default="author", help="Submission type")
     p_app.add_argument("--reason", required=True, help="Reason for appeal")
@@ -505,7 +542,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_app.set_defaults(func=_cmd_appeal)
 
     # leaderboard (solve / author / reviewer)
-    p_lb = sub.add_parser("leaderboard", help="View solve, authoring quality, or reviewer contribution leaderboard")
+    p_lb = sub.add_parser("leaderboard", parents=[common], help="View solve, authoring quality, or reviewer contribution leaderboard")
     p_lb.add_argument("--type", choices=("solve", "author", "reviewer"), default="solve", help="Leaderboard type")
     p_lb.add_argument("--track", default="", help="Filter solve track slug")
     p_lb.add_argument("--limit", type=int, default=20, help="Max rows to display")

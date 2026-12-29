@@ -16,7 +16,7 @@ from urllib.parse import urlencode
 import httpx
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select, update
@@ -48,6 +48,7 @@ from backend.app.services.connect_auth import (
 from backend.app.config import settings
 from backend.app.db.models import (
     ApiKey,
+    utcnow,
     CreditLedger,
     ModelEvalRun,
     ObservatorySlot,
@@ -168,15 +169,34 @@ async def get_skill_md(request: Request) -> str:
 > **Base URL**: `{base_url}`  
 > **认证方式**: 在请求头携带 `Authorization: Bearer <TOKEN>`（平台统一认证 Token 或个人 API Key `astro_...`，需具备 `competition:submit` 权限）
 
-## 0. 安装 gaia-cli（推荐）
+## 0. 安装 gaia-cli（推荐）与获取 API Key
 ```bash
-pip install https://astro.deltae.tech/cli/gaia_cli-0.1.0-py3-none-any.whl
+pip install https://astro.deltae.tech/cli/gaia_cli-0.2.1-py3-none-any.whl
 gaia auth login --api-key <YOUR_API_KEY>
+gaia tracks
 ```
+- **如何获取 `<YOUR_API_KEY>`**：
+  1. 浏览器登录 `https://astro.deltae.tech` → 点击右上角头像 →「我的 API Keys」（`POST /api/v1/auth/keys`）创建个人 `astro_...` / `astro_ag_...` Key（支持 30/90 天有效期与随时吊销）；或
+  2. 在 Annealing Connect 生成携带 `competition:submit` 权限的 Personal Access Token（PAT）。
+  - 安全提醒：API Key 仅在创建时明文展示一次，请妥善保管并定期轮换，严禁与他人共享或提交到公开代码仓库。
+  - 协议门禁：首次参赛需先在官网确认参赛协议（`POST /api/v1/auth/agreements`），`gaia auth login` / `gaia auth status` 会自动提示当前协议确认状态。
 
 ## 1. 任务概览与双轨制
 - **Astro Triage Bench v3 主赛道（两阶段 `predict.py`）**: 当前主赛 `astro-triage-bench-v3`，含 `exoplanet-triage`（Track A，top_k=12，物理量 `radius_rearth`）与 `compact-object-triage`（Track B，top_k=5，物理量 `fm_msun`）。提交 JSON `POST /submissions`（`competition`, `track`, `mode: "inline_script"`, `script_filename: "predict.py"`, `script_content`），真实隔离沙箱评测后写入 `/leaderboard` 的 `bench_tracks`。
-  - `predict.py` 需支持：`--stage scout --input-dir DIR --budget-hours FLOAT --output-file FILE` 输出 `{{algorithm_name, requested_targets}}`；`--stage final --input-dir DIR --followup-file JSON --output-file FILE` 输出 `{{algorithm_name, probabilities, ranked_targets}}`。
+  - **最小可运行基线模板**：`GET /api/v1/tasks/astro-triage-bench-v3/starter-kit`（弱基线骨架，完整演示 CLI 参数、输入文件读取与输出 JSON 格式）。
+  - **`predict.py` CLI 契约**：
+    - `--stage scout --input-dir DIR --budget-hours FLOAT --output-file FILE` -> 输出 JSON：`{{"algorithm_name": "...", "requested_targets": ["<target_id>", ...]}}`
+    - `--stage final --input-dir DIR --followup-file JSON --output-file FILE` -> 输出 JSON：`{{"algorithm_name": "...", "probabilities": {{"<target_id>": 0.5}}, "ranked_targets": [{{"target_id": "...", "radius_rearth": 10.0}}]}}`（Track B 物理量键名为 `fm_msun`；禁止 `NaN`/`Infinity`）。
+  - **`--input-dir` 文件清单与表头**：
+    - `observatory_constraints.json`: `{{"track": "A"|"B", "top_k": int, "scout_budget_hours": float, "mag_limit": float, "min_dec": float, "max_dec": float}}`
+    - Track A (`exoplanet-triage`):
+      - `targets.csv`: `target_id,crowdsap,st_rad_rsun,tmag,cand_period_hint_days,cand_epoch_hint_bjd_shifted,exposure_hours,feasible`（仅对 `feasible == 1` 的目标打分/排序）
+      - `gaia_neighbors.csv`: `target_id,sep_arcsec,phot_g_mean_mag`
+      - `lightcurves/<target_id>.csv`: `bjd_shifted,quality,sap_flux,sap_flux_err,pdcsap_flux,pdcsap_flux_err,mom_centr1,mom_centr2`
+    - Track B (`compact-object-triage`):
+      - `targets.csv`: `target_id,phot_g_mean_mag,bp_rp,parallax_mas,parallax_error_mas,host_mass_msun,period_hint_days,exposure_hours,feasible`
+      - `astrometry/<target_id>.csv`: `t_days_shifted,al_position_mas,al_error_mas,scan_angle_rad,parallax_factor_al,transit,is_flagged`
+  - **`--followup-file` 结构**：`{{"used_hours": float, "observations": {{"<target_id>": {{"exposure_hours": float, "epochs": [...] /* Track A */ 或 "rv_epochs": [...] /* Track B */}}}}}}`（空观测时 `observations` 为 `{{}}`）。
   - 预算 4 模拟小时；每赛道各计 50% 空观测 + 50% 后随观测；禁止外网/子进程/动态执行，仅允许 numpy/scipy/astropy/lightkurve/pandas/sklearn 等白名单库。
 - **Gate A（上岗认证关 / 通用算法赛道）**: 提交通用 `reproduce.py`，通过三段式断网盲测（$R_{{L1}} \\ge 0.75$）即可获认证资格。
 - **Gate B（长尾单星破案关）**: 获认证后，每次可认领 1–3 颗 TOI，提交单星 `reproduce.py` 与 `verdict.json`，经 L0 断网溯源后进入跨队复跑与 72h 猎假挑战期。
@@ -219,6 +239,12 @@ gaia auth login --api-key <YOUR_API_KEY>
 async def probe_telemetry(request: Request) -> dict[str, Any]:
     """Return the canonical Model, Agent Harness, Provider, and Trace Attestation detected from this request."""
     return resolve_telemetry(request=request)
+
+
+@router.get("/cli/gaia-cli-latest")
+async def redirect_latest_gaia_cli() -> RedirectResponse:
+    """Redirect to the latest gaia-cli wheel package."""
+    return RedirectResponse(url="/cli/gaia_cli-0.2.1-py3-none-any.whl", status_code=302)
 
 
 @router.get("/cli/astro-harbor-cli.tgz")
@@ -864,26 +890,45 @@ async def confirm_password_reset(
     return {"reset": True}
 
 
+def _serialize_api_key(r: ApiKey, *, raw_key: str | None = None) -> dict[str, Any]:
+    now = utcnow()
+    exp = r.expires_at
+    is_expired = False
+    if exp is not None:
+        exp_utc = exp if exp.tzinfo is not None else exp.replace(tzinfo=timezone.utc)
+        is_expired = exp_utc <= now
+    out: dict[str, Any] = {
+        "id": r.id,
+        "key_prefix": r.key_prefix,
+        "key_scope": r.key_scope or "participant",
+        "scopes": list(r.scopes_json or []),
+        "agent_type": r.agent_type,
+        "label": r.label,
+        "harness_hint": r.harness_hint,
+        "is_active": bool(r.is_active) and not is_expired,
+        "is_revoked": not bool(r.is_active),
+        "is_expired": is_expired,
+        "expires_at": r.expires_at.isoformat() if r.expires_at else None,
+        "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+        "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+        "created_at": r.created_at.isoformat(),
+    }
+    if raw_key is not None:
+        out["api_key"] = raw_key
+    return out
+
+
 @router.get("/auth/keys")
 async def list_api_keys(
+    scope: str | None = Query(default=None, description="Optional filter: participant | admin"),
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> list[dict[str, Any]]:
-    rows = (
-        await session.execute(select(ApiKey).where(ApiKey.user_id == user.id).order_by(desc(ApiKey.created_at)))
-    ).scalars().all()
-    return [
-        {
-            "id": r.id,
-            "key_prefix": r.key_prefix,
-            "agent_type": r.agent_type,
-            "label": r.label,
-            "harness_hint": r.harness_hint,
-            "is_active": r.is_active,
-            "created_at": r.created_at.isoformat(),
-        }
-        for r in rows
-    ]
+    stmt = select(ApiKey).where(ApiKey.user_id == user.id)
+    if scope in {"participant", "admin"}:
+        stmt = stmt.where(ApiKey.key_scope == scope)
+    rows = (await session.execute(stmt.order_by(desc(ApiKey.created_at)))).scalars().all()
+    return [_serialize_api_key(r) for r in rows]
 
 
 @router.post("/auth/keys")
@@ -892,53 +937,69 @@ async def create_api_key(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
+    active_count = (
+        await session.execute(
+            select(ApiKey).where(
+                ApiKey.user_id == user.id,
+                ApiKey.key_scope == "participant",
+                ApiKey.is_active == True,  # noqa: E712
+            )
+        )
+    ).scalars().all()
+    if len(active_count) >= 20:
+        raise HTTPException(status_code=400, detail="Maximum active personal API keys reached (20); revoke unused keys first")
     prefix = "astro_ag_" if body.agent_type.strip().lower() == "agent" else "astro_"
     raw_key = f"{prefix}{secrets.token_urlsafe(20)}"
     clean_label = body.label.strip() if body.label and body.label.strip() else None
     clean_harness = body.harness_hint.strip() if body.harness_hint and body.harness_hint.strip() else None
+    expires_at = utcnow() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
     key_row = ApiKey(
         user_id=user.id,
         key_hash=hash_api_key(raw_key),
         key_prefix=raw_key[:16],
+        key_scope="participant",
+        scopes_json=None,
         agent_type=body.agent_type,
         label=clean_label,
         harness_hint=clean_harness,
+        expires_at=expires_at,
         is_active=True,
     )
     session.add(key_row)
     await session.commit()
     await session.refresh(key_row)
-    return {
-        "id": key_row.id,
-        "key_prefix": key_row.key_prefix,
-        "agent_type": key_row.agent_type,
-        "label": key_row.label,
-        "harness_hint": key_row.harness_hint,
-        "is_active": key_row.is_active,
-        "created_at": key_row.created_at.isoformat(),
-        "api_key": raw_key,
-    }
+    return _serialize_api_key(key_row, raw_key=raw_key)
 
 
 @router.delete("/auth/keys/{key_id}")
 async def revoke_api_key(
     key_id: int,
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     key_row = await session.get(ApiKey, key_id)
     if key_row is None or key_row.user_id != user.id:
         raise HTTPException(status_code=404, detail="API key not found")
-    active_rows = (
-        await session.execute(
-            select(ApiKey).where(ApiKey.user_id == user.id, ApiKey.is_active == True)  # noqa: E712
-        )
-    ).scalars().all()
-    if key_row.is_active and len(active_rows) <= 1:
-        raise HTTPException(status_code=400, detail="Cannot revoke the last active API key")
+    auth_source = getattr(request.state, "auth_source", None)
+    if (key_row.key_scope or "participant") == "admin" and auth_source == "local_api_key":
+        raise HTTPException(status_code=403, detail="Participant API keys cannot revoke an Admin API key")
+    if auth_source == "local_api_key" and (key_row.key_scope or "participant") != "admin":
+        active_rows = (
+            await session.execute(
+                select(ApiKey).where(
+                    ApiKey.user_id == user.id,
+                    ApiKey.key_scope != "admin",
+                    ApiKey.is_active == True,  # noqa: E712
+                )
+            )
+        ).scalars().all()
+        if key_row.is_active and len(active_rows) <= 1:
+            raise HTTPException(status_code=400, detail="Cannot revoke the last active API key")
     key_row.is_active = False
+    key_row.revoked_at = utcnow()
     await session.commit()
-    return {"id": key_row.id, "is_active": False}
+    return {"id": key_row.id, "is_active": False, "revoked_at": key_row.revoked_at.isoformat()}
 
 
 @router.post("/auth/demo-switch")
@@ -972,6 +1033,15 @@ async def auth_me(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     out = to_public_user(user).model_dump()
+    out["authenticated"] = True
+    out["user"] = {
+        "id": user.id,
+        "username": user.handle,
+        "handle": user.handle,
+        "display_name": user.display_name,
+        "email": user.email,
+        "role": user.role,
+    }
     policy = await get_active_legal_policy_metadata(session)
     latest_consent = await get_latest_user_consent(session, user.id, version=str(policy["agreement_version"]))
     out["agreement"] = serialize_user_agreement_status(latest_consent, policy=policy)
@@ -1510,43 +1580,165 @@ async def list_tasks(session: AsyncSession = Depends(get_session)) -> list[dict[
     return out
 
 
+_GAIA_TOI_WEAK_BASELINE_SCRIPT = '''"""Minimal weak baseline template for gaia-toi-vetting-v1 (Gate A / Gate B).
+
+Demonstrates the exact CLI (--input-dir / --output-dir) and verdict.json schema
+without revealing any reference oracle logic.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Minimal weak baseline for gaia-toi-vetting-v1")
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    args = parser.parse_args()
+
+    catalog_path = args.input_dir / "targets.json"
+    targets = json.loads(catalog_path.read_text(encoding="utf-8")) if catalog_path.is_file() else []
+    items = []
+    for row in targets:
+        items.append(
+            {
+                "target_id": str(row.get("target_id", "")),
+                "gaia_dr4_source_id": str(row.get("gaia_dr4_source_id", "")),
+                "verdict": "INCONCLUSIVE",
+                "confidence": 0.5,
+                "fp_reason": None,
+                "lamost_delta_rv_kms": None,
+                "evidence_summary": "minimal weak baseline placeholder",
+            }
+        )
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "verdict.json").write_text(
+        json.dumps({"algorithm_name": "weak-baseline-template", "items": items}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+_BENCH_V3_WEAK_BASELINE_SCRIPT = '''"""Minimal weak baseline template for astro-triage-bench-v3 (Track A & Track B).
+
+Demonstrates the exact two-stage CLI (--stage scout / --stage final),
+--input-dir file layout, --followup-file schema, and JSON output contract.
+Replace the naive scoring logic with your own scientific algorithm.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+
+def _load_csv(path: Path) -> list[dict[str, str]]:
+    if not path.is_file():
+        return []
+    with path.open(encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Weak baseline template for astro-triage-bench-v3")
+    parser.add_argument("--input-dir", type=Path, required=True)
+    parser.add_argument("--output-file", type=Path, required=True)
+    parser.add_argument("--stage", choices=["scout", "final"], required=True)
+    parser.add_argument("--budget-hours", type=float, default=4.0)
+    parser.add_argument("--followup-file", type=Path, default=None)
+    args = parser.parse_args()
+
+    cfg = json.loads((args.input_dir / "observatory_constraints.json").read_text(encoding="utf-8"))
+    is_track_a = cfg.get("track") == "A"
+    top_k = int(cfg.get("top_k", 12 if is_track_a else 5))
+    targets = _load_csv(args.input_dir / "targets.csv")
+    # Track A also provides gaia_neighbors.csv & lightcurves/<target_id>.csv
+    # Track B also provides astrometry/<target_id>.csv
+    followup = (
+        json.loads(args.followup_file.read_text(encoding="utf-8")).get("observations", {})
+        if args.followup_file and args.followup_file.is_file()
+        else {}
+    )
+
+    probs: dict[str, float] = {}
+    costs: dict[str, float] = {}
+    physics: dict[str, dict[str, float]] = {}
+
+    for row in targets:
+        if not int(row.get("feasible", 0)):
+            continue
+        tid = row["target_id"]
+        costs[tid] = float(row.get("exposure_hours", 1.0) or 1.0)
+        # Weak placeholder: constant 0.5 probability (slightly bumped if followup exists)
+        probs[tid] = 0.55 if tid in followup else 0.50
+        physics[tid] = {"radius_rearth": 10.0} if is_track_a else {"fm_msun": 1.0}
+
+    result: dict[str, object] = {"algorithm_name": "weak-baseline-template"}
+    if args.stage == "scout":
+        # Request feasible targets in ascending exposure-cost order within budget
+        ordered = sorted(costs, key=lambda k: costs[k])
+        result["requested_targets"] = ordered[:top_k]
+    else:
+        ranking = sorted(probs, key=lambda k: (-probs[k], costs[k]))
+        result["probabilities"] = probs
+        result["ranked_targets"] = [
+            {"target_id": tid, **physics[tid]} for tid in ranking[:top_k]
+        ]
+
+    args.output_file.parent.mkdir(parents=True, exist_ok=True)
+    args.output_file.write_text(json.dumps(result, allow_nan=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+
 @router.get("/tasks/gaia-toi-vetting-v1/starter-kit")
 async def get_starter_kit() -> dict[str, Any]:
-    global _STARTER_KIT_CACHE
-    if _STARTER_KIT_CACHE is not None:
-        return _STARTER_KIT_CACHE
-    oracle_path = (
-        Path(__file__).resolve().parents[4]
-        / "tasks"
-        / "gaia-toi-vetting-v1"
-        / "solution"
-        / "oracle_reproduce.py"
-    )
-    if not oracle_path.exists():
-        raise HTTPException(status_code=404, detail="Starter kit script not found")
-    script_text = oracle_path.read_text(encoding="utf-8")
-    pub_dir = settings.dataset_dir / "public"
-    sb = RestrictedSubprocessSandbox()
-    res = await asyncio.to_thread(sb.run_reproduce, oracle_path, pub_dir, 45)
-    if not res.success or res.verdict_data is None:
-        raise HTTPException(status_code=500, detail=f"Starter kit execution failed: {res.stderr[:300]}")
-    _STARTER_KIT_CACHE = {
+    return {
         "task_id": "gaia-toi-vetting-v1",
-        "script": script_text,
-        "public_verdict": res.verdict_data,
+        "kind": "weak_baseline_template",
+        "script": _GAIA_TOI_WEAK_BASELINE_SCRIPT,
+        "notes": "Minimal weak baseline template demonstrating CLI & verdict.json contract (no oracle solution).",
     }
-    return _STARTER_KIT_CACHE
 
 
 @router.get("/tasks/astro-triage-bench-v3/starter-kit")
 async def get_bench_v3_starter_kit() -> dict[str, Any]:
-    script_path = settings.bench_v3_dir / "exoplanet-triage" / "solution" / "predict.py"
-    if not script_path.exists():
-        raise HTTPException(status_code=404, detail="Starter kit script not found")
     return {
         "task_id": "astro-triage-bench-v3",
-        "script": script_path.read_text(encoding="utf-8"),
+        "kind": "weak_baseline_template",
+        "script": _BENCH_V3_WEAK_BASELINE_SCRIPT,
         "tracks": list(BENCH_V3_TRACKS),
+        "input_schema": {
+            "common": ["observatory_constraints.json", "targets.csv"],
+            "exoplanet-triage": {
+                "files": ["gaia_neighbors.csv", "lightcurves/<target_id>.csv"],
+                "targets_columns": [
+                    "target_id", "crowdsap", "st_rad_rsun", "tmag",
+                    "cand_period_hint_days", "cand_epoch_hint_bjd_shifted", "exposure_hours", "feasible",
+                ],
+                "physics_key": "radius_rearth",
+            },
+            "compact-object-triage": {
+                "files": ["astrometry/<target_id>.csv"],
+                "targets_columns": [
+                    "target_id", "phot_g_mean_mag", "bp_rp", "parallax_mas",
+                    "parallax_error_mas", "host_mass_msun", "period_hint_days", "exposure_hours", "feasible",
+                ],
+                "physics_key": "fm_msun",
+            },
+        },
+        "notes": "Minimal weak baseline template demonstrating two-stage CLI & data contract (no reference solution).",
     }
 
 
@@ -1782,6 +1974,109 @@ async def get_lamost_spectrum(toi_id: str, obsid: str, session: AsyncSession = D
     }
 
 
+def _diagnose_bench_v3_rejection(script_path: Path, track: str, report: dict[str, Any]) -> dict[str, Any]:
+    """Produce safe, non-leaky diagnostics using ONLY syntax checks & public dev data."""
+    import ast
+    import subprocess
+    import sys
+    import tempfile
+
+    for key in ("reason", "error", "detail", "message"):
+        val = report.get(key)
+        if isinstance(val, str) and val.strip():
+            return {"source": "evaluator", "summary": val.strip()[:300]}
+
+    try:
+        src = script_path.read_text(encoding="utf-8", errors="replace")
+    except Exception as exc:
+        return {"source": "preflight", "summary": f"Failed to read script: {exc}"}
+
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as exc:
+        return {"source": "preflight_ast", "summary": f"Python SyntaxError at line {exc.lineno}: {exc.msg}"}
+
+    forbidden_mods = {"socket", "urllib", "requests", "httpx", "subprocess", "multiprocessing", "ctypes"}
+    found_forbidden: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in forbidden_mods:
+                    found_forbidden.append(root)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            root = node.module.split(".")[0]
+            if root in forbidden_mods:
+                found_forbidden.append(root)
+    if found_forbidden:
+        return {
+            "source": "preflight_ast",
+            "summary": f"Disallowed network/subprocess module import(s): {', '.join(sorted(set(found_forbidden)))}",
+        }
+
+    pub_dir = settings.bench_v3_dir / track / "environment" / "data"
+    if not pub_dir.is_dir():
+        return {
+            "source": "preflight",
+            "summary": "Rejected by blind verifier; check --stage scout/final CLI & JSON schema via GET /api/v1/tasks/astro-triage-bench-v3/starter-kit",
+        }
+
+    physics_key = "radius_rearth" if track == "exoplanet-triage" else "fm_msun"
+    with tempfile.TemporaryDirectory(prefix="bench_v3_diag_") as tmp:
+        scout_out = Path(tmp) / "scout.json"
+        final_out = Path(tmp) / "final.json"
+        env_empty = pub_dir / "example_empty.json"
+        for stage, cmd, out_path in [
+            (
+                "scout",
+                [sys.executable, "-I", "-B", str(script_path), "--stage", "scout", "--input-dir", str(pub_dir), "--budget-hours", "2.0", "--output-file", str(scout_out)],
+                scout_out,
+            ),
+            (
+                "final",
+                [sys.executable, "-I", "-B", str(script_path), "--stage", "final", "--input-dir", str(pub_dir), "--followup-file", str(env_empty), "--output-file", str(final_out)],
+                final_out,
+            ),
+        ]:
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=12, check=False)
+            except subprocess.TimeoutExpired:
+                return {"source": f"public_{stage}", "summary": f"Script timed out (>12s) during public {stage} dry-run"}
+            if proc.returncode != 0:
+                err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+                return {
+                    "source": f"public_{stage}",
+                    "summary": f"Public {stage} exited with code {proc.returncode}: {' | '.join(err_tail)[:260]}",
+                }
+            if not out_path.is_file():
+                return {"source": f"public_{stage}", "summary": f"Public {stage} did not write --output-file JSON"}
+            try:
+                data = json.loads(out_path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                return {"source": f"public_{stage}", "summary": f"Public {stage} output is not valid JSON: {exc}"}
+            if not isinstance(data, dict):
+                return {"source": f"public_{stage}", "summary": f"Public {stage} JSON root must be an object"}
+            if stage == "scout":
+                if not isinstance(data.get("requested_targets"), list):
+                    return {"source": "public_scout", "summary": "Missing or non-list 'requested_targets' in scout output JSON"}
+            else:
+                if not isinstance(data.get("probabilities"), dict):
+                    return {"source": "public_final", "summary": "Missing or non-dict 'probabilities' in final output JSON"}
+                rt = data.get("ranked_targets")
+                if not isinstance(rt, list) or not rt:
+                    return {"source": "public_final", "summary": "Missing or empty 'ranked_targets' list in final output JSON"}
+                first = rt[0] if isinstance(rt[0], dict) else {}
+                if "target_id" not in first or physics_key not in first:
+                    return {
+                        "source": "public_final",
+                        "summary": f"ranked_targets items must contain 'target_id' and '{physics_key}' (got keys: {sorted(first.keys())})",
+                    }
+    return {
+        "source": "evaluator",
+        "summary": "Passed public dev smoke check but rejected on blind split (check NaN/Inf, missing feasible targets, runtime >110s, or sandbox policy)",
+    }
+
+
 async def _run_bench_v3_verification_job(session: AsyncSession, sub: Submission, user: User | None) -> None:
     """Evaluate an astro-triage-bench v3 two-stage predict.py in the real isolated sandbox."""
     script_path = Path(sub.script_uri)
@@ -1808,6 +2103,12 @@ async def _run_bench_v3_verification_job(session: AsyncSession, sub: Submission,
     valid = report.get("gate_a") is True and report.get("gate_b") is True
     reward_val = float(report.get("reward", 0.0) or 0.0) if valid else 0.0
     rejected_status = str(report.get("status") or "rejected")
+    diagnostics: dict[str, Any] | None = None
+    if not valid:
+        try:
+            diagnostics = await asyncio.to_thread(_diagnose_bench_v3_rejection, script_path, sub.track, report)
+        except Exception:
+            diagnostics = None
     flags = [] if valid else [f"BENCH_V3_{rejected_status.upper()}"]
     atif_uri = f"atif/sub_{sub.id}_bench_v3.json"
     _store.save_bytes(atif_uri, json.dumps(report, ensure_ascii=False, indent=2).encode("utf-8"))
@@ -1824,7 +2125,10 @@ async def _run_bench_v3_verification_job(session: AsyncSession, sub: Submission,
             duration_sec=float(report.get("seconds") or 0.0),
         )
     )
-    sub.verdict_json = {"bench_v3_report": report}
+    verdict_payload: dict[str, Any] = {"bench_v3_report": report}
+    if diagnostics:
+        verdict_payload["diagnostics"] = diagnostics
+    sub.verdict_json = verdict_payload
     sub.public_reward = reward_val
     if valid:
         sub.status = "VERIFIED"
@@ -1833,7 +2137,12 @@ async def _run_bench_v3_verification_job(session: AsyncSession, sub: Submission,
     else:
         sub.status = "FAILED"
         sub.eval_state = "ZEROED"
-        sub.zero_reason = f"Bench v3 verifier rejected submission ({rejected_status[:80]})"
+        diag_msg = (diagnostics or {}).get("summary")
+        sub.zero_reason = (
+            f"Bench v3 verifier rejected submission ({rejected_status[:40]}): {diag_msg[:260]}"
+            if diag_msg
+            else f"Bench v3 verifier rejected submission ({rejected_status[:80]})"
+        )
     await session.commit()
 
 

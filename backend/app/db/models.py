@@ -55,8 +55,13 @@ class ApiKey(Base):
     agent_type: Mapped[str] = mapped_column(String(32), default="cli")  # openclaw | codex | cli | web | agent
     label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     harness_hint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    key_scope: Mapped[str] = mapped_column(String(24), default="participant")  # participant | admin
+    scopes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     rate_limit_rpm: Mapped[int] = mapped_column(Integer, default=60)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

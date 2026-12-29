@@ -52,7 +52,13 @@ from backend.app.services.task_ci_intake import push_task_package_to_ci
 
 router = APIRouter(prefix="/api/v1")
 _store = LocalArtifactStore(settings.artifacts_dir)
-_WHEEL_PATH = Path(__file__).resolve().parents[2] / "static_cli" / HARBOR_WHEEL_FILENAME
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+_WHEEL_CANDIDATES = [
+    Path(__file__).resolve().parents[2] / "static_cli" / HARBOR_WHEEL_FILENAME,
+    _REPO_ROOT / "frontend" / "public" / "cli" / HARBOR_WHEEL_FILENAME,
+    _REPO_ROOT / "frontend" / "dist" / "cli" / HARBOR_WHEEL_FILENAME,
+]
+_WHEEL_PATH = next((p for p in _WHEEL_CANDIDATES if p.is_file()), _WHEEL_CANDIDATES[0])
 
 
 def _origin_from_request(request: Request) -> str:
@@ -258,10 +264,11 @@ async def task_authoring_minimal_zip() -> Response:
 
 @router.get("/task-authoring/harbor-cli")
 async def task_authoring_harbor_cli() -> FileResponse:
-    if not _WHEEL_PATH.is_file():
+    wheel_path = next((p for p in _WHEEL_CANDIDATES if p.is_file()), _WHEEL_PATH)
+    if not wheel_path.is_file():
         raise HTTPException(status_code=404, detail="Harbor CLI wheel not found")
     return FileResponse(
-        path=str(_WHEEL_PATH),
+        path=str(wheel_path),
         media_type="application/octet-stream",
         filename=HARBOR_WHEEL_FILENAME,
         headers={"Cache-Control": "public, max-age=300"},
@@ -460,6 +467,7 @@ async def list_task_package_submissions(
 
 @router.get("/task-authoring/leaderboard")
 async def task_authoring_leaderboard(
+    dedup: bool = True,
     viewer: User | None = Depends(get_optional_user),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
@@ -469,12 +477,43 @@ async def task_authoring_leaderboard(
             .join(User, User.id == TaskPackageSubmission.user_id, isouter=True)
             .where(TaskPackageSubmission.status == "COMPLETED")
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
-            .limit(50)
+            .limit(200)
         )
     ).all()
+    if dedup:
+        parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in rows}
+
+        def _lineage_key(pkg: TaskPackageSubmission) -> str:
+            cur = pkg.id
+            seen: set[int] = set()
+            while parent_by_id.get(cur) and cur not in seen:
+                seen.add(cur)
+                cur = int(parent_by_id[cur])
+            if cur != pkg.id or pkg.parent_submission_id:
+                return f"root:{cur}"
+            slug = (pkg.task_slug or "").strip().lower()
+            if slug:
+                return f"u{pkg.user_id}:slug:{slug}"
+            title = (pkg.title or "").strip().lower()
+            if title:
+                return f"u{pkg.user_id}:title:{title}"
+            return f"id:{pkg.id}"
+
+        seen_keys: set[str] = set()
+        deduped = []
+        for pkg, author in rows:
+            lk = _lineage_key(pkg)
+            if lk in seen_keys:
+                continue
+            seen_keys.add(lk)
+            deduped.append((pkg, author))
+        rows = deduped[:50]
+    else:
+        rows = rows[:50]
     team_map = await get_team_map_for_users(session)
     return {
         "count": len(rows),
+        "dedup": dedup,
         "leaderboard": [
             _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
             for pkg, author in rows

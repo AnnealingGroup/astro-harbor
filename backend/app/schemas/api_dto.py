@@ -66,6 +66,7 @@ class ApiKeyCreateRequest(BaseModel):
     agent_type: str = Field(default="cli", max_length=32)
     label: str | None = Field(default=None, max_length=64)
     harness_hint: str | None = Field(default=None, max_length=64)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
 
 
 class DemoSwitchRequest(BaseModel):

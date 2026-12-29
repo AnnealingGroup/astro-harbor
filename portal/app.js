@@ -157,7 +157,7 @@
   function buildSolvePrompt() {
     const origin = window.location.origin;
     const apiBase = `${origin}/api/v1`;
-    const cliWhl = `${origin}/cli/gaia_cli-0.1.0-py3-none-any.whl`;
+    const cliWhl = `${origin}/cli/gaia_cli-0.2.1-py3-none-any.whl`;
     const effectiveToken = state.user && state.promptToken
       ? state.promptToken
       : "<YOUR_PERSONAL_TOKEN__请先登录_astro.deltae.tech_自动填入>";
@@ -168,9 +168,10 @@
     return `我正在参加盖亚大赛（Gaia AI4S / AstroHarbor 天文科学验证赛）（astro-triage-bench v3.0 双赛道：Track A exoplanet-triage 寻找另一个地球 / Track B compact-object-triage 巨兽迷踪，${accountHint}）。
 请帮我端到端完成开发并提交盲测登榜：
 
-1. 阅读协议与规则：
+1. 阅读协议、数据契约与弱基线模板：
    GET ${apiBase}/skill.md
    GET ${apiBase}/protocol（当前主赛 competition=astro-triage-bench-v3）
+   GET ${apiBase}/tasks/astro-triage-bench-v3/starter-kit（最小可运行弱基线骨架）
 
 2. 编写单一确定性 Python 脚本 predict.py（<= 512 KB，支持以下两阶段 CLI，仅用 numpy/scipy/astropy/lightkurve/pandas/sklearn 等白名单库，禁止联网/子进程/动态执行）：
    - --stage scout --input-dir DIR --budget-hours FLOAT --output-file FILE  -> JSON {algorithm_name, requested_targets}
@@ -194,18 +195,28 @@
 
   function buildAuthorPromptFallback() {
     const origin = window.location.origin;
-    return `你是参与 AstroHarbor / 星语「出题赛道」（Task Authoring，Harbor 1.0 + L0–L5 科学评审）的 Agent。
+    const effectiveToken = state.user && state.promptToken
+      ? state.promptToken
+      : "<YOUR_API_KEY>";
+    return `你是参与 AstroHarbor / 星语「出题赛道」（Task Authoring，Harbor 1.0 / task.toml schema_version="1.4" + L0–L5 科学评审）的 Agent。
 站点：${origin}
-1. 读取完整出题提示词：GET ${origin}/api/v1/task-authoring/prompt
-2. 读取机器规范与最小样例：GET ${origin}/api/v1/task-authoring/spec 与 GET ${origin}/api/v1/task-authoring/minimal.zip
-3. 使用 gaia-cli 或 Bearer Token 提交题目包至 POST ${origin}/api/v1/task-authoring/submissions 并查看审核榜 GET ${origin}/api/v1/task-authoring/leaderboard。`;
+1. 安装官方 CLI 并登录（API Key 可在官网右上角「我的 API Keys」创建）：
+   pip install ${origin}/cli/gaia_cli-0.2.1-py3-none-any.whl
+   gaia auth login --api-key "${effectiveToken}"
+2. 读取完整出题提示词：GET ${origin}/api/v1/task-authoring/prompt
+3. 读取机器规范与最小样例：GET ${origin}/api/v1/task-authoring/spec 与 GET ${origin}/api/v1/task-authoring/minimal.zip
+4. 使用 gaia-cli 或 Bearer Token 提交题目包至 POST ${origin}/api/v1/task-authoring/submissions 并查看审核榜 GET ${origin}/api/v1/task-authoring/leaderboard。`;
   }
 
   function renderAgentPrompt() {
     const box = $("#agent-prompt-text");
     if (!box) return;
     if (state.promptMode === "author") {
-      box.textContent = state.authorPromptText || buildAuthorPromptFallback();
+      const rawAuthorPrompt = state.authorPromptText || buildAuthorPromptFallback();
+      const effectiveToken = state.user && state.promptToken ? state.promptToken : "";
+      box.textContent = effectiveToken
+        ? rawAuthorPrompt.replace(/<YOUR_API_KEY>/g, effectiveToken).replace(/<YOUR_TOKEN>/g, effectiveToken)
+        : rawAuthorPrompt;
     } else {
       box.textContent = buildSolvePrompt();
     }
@@ -2651,6 +2662,10 @@ ${reproduce}
     if (emailEl) emailEl.textContent = state.user.email || "";
     const tokInp = $("#auth-prompt-token-input");
     if (tokInp && state.promptToken) tokInp.value = state.promptToken;
+    if (typeof window.__astroLoadUserApiKeys === "function" && !window.__astroUserKeysLoadedFor) {
+      window.__astroUserKeysLoadedFor = state.user.id || state.user.handle;
+      window.__astroLoadUserApiKeys();
+    }
 
     const agPending = $("#auth-agreement-pending");
     const agConfirmed = $("#auth-agreement-confirmed");
@@ -2834,6 +2849,9 @@ ${reproduce}
       if (!resp.ok) {
         state.user = null;
         state.promptToken = "";
+        window.__astroUserKeysLoadedFor = null;
+        const createdBox = $("#user-key-created-box");
+        if (createdBox) createdBox.hidden = true;
         state.registration = null;
         state.agreement = null;
         renderAuthUI();
@@ -3340,6 +3358,140 @@ python verify.py --data-dir ./data --out-json ./out.json
       rotateTokBtn.addEventListener("click", async () => {
         await ensurePersonalToken(true);
         showToast(isEn() ? "Personal token rotated" : "个人参赛 Token 已轮换并同步至提示词");
+      });
+    }
+
+    function authHeaders() {
+      const h = {};
+      if (state.promptToken) h.Authorization = `Bearer ${state.promptToken}`;
+      return h;
+    }
+
+    async function loadUserApiKeys() {
+      const listEl = $("#user-keys-list");
+      if (!listEl || !state.user) return;
+      listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(255,255,255,0.5);">正在加载密钥列表…</div>`;
+      try {
+        const resp = await fetch("/api/v1/auth/keys?scope=participant", {
+          credentials: "include",
+          headers: authHeaders()
+        });
+        if (!resp.ok) {
+          listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(255,130,130,0.85);">加载失败（HTTP ${resp.status}）</div>`;
+          return;
+        }
+        const rows = await resp.json();
+        if (!Array.isArray(rows) || rows.length === 0) {
+          listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(255,255,255,0.5);">暂无个人 API Key，可在上方创建一个。</div>`;
+          return;
+        }
+        listEl.innerHTML = rows.map((k) => {
+          const badge = k.is_active
+            ? `<span style="color:#6ee7b7;font-size:11px;">生效中</span>`
+            : (k.is_expired ? `<span style="color:#fbbf24;font-size:11px;">已过期</span>` : `<span style="color:#f87171;font-size:11px;">已吊销</span>`);
+          const lastUsed = k.last_used_at ? String(k.last_used_at).slice(0, 16).replace("T", " ") : "尚未使用";
+          const expStr = k.expires_at ? `到期 ${String(k.expires_at).slice(0, 10)}` : "永不过期";
+          const revokeBtn = !k.is_revoked
+            ? `<button class="btn-pill-glass btn-sm-pill btn-revoke-user-key" data-key-id="${k.id}" type="button" style="color:#fca5a5;padding:3px 9px;font-size:11px;">吊销</button>`
+            : "";
+          return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);">
+            <div style="min-width:0;flex:1;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:500;color:#fff;">${esc(k.label || k.agent_type || "API Key")}</span>
+                <code style="font-size:11px;color:#E5B975;font-family:var(--mono,monospace);">${esc(k.key_prefix)}…</code>
+                ${badge}
+              </div>
+              <div style="font-size:10.5px;color:rgba(255,255,255,0.52);margin-top:2px;">类型：${esc(k.agent_type || "cli")} · ${expStr} · 最近使用：${esc(lastUsed)}</div>
+            </div>
+            ${revokeBtn}
+          </div>`;
+        }).join("");
+        $$(".btn-revoke-user-key", listEl).forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const keyId = btn.getAttribute("data-key-id");
+            if (!keyId) return;
+            if (!window.confirm("确认吊销该 API Key？吊销后立即失效。")) return;
+            btn.disabled = true;
+            try {
+              const r = await fetch(`/api/v1/auth/keys/${encodeURIComponent(keyId)}`, {
+                method: "DELETE",
+                credentials: "include",
+                headers: authHeaders()
+              });
+              const d = await parseApiResponse(r);
+              if (!r.ok) {
+                showToast(d.detail || "吊销失败");
+                btn.disabled = false;
+                return;
+              }
+              showToast("API Key 已吊销");
+              await loadUserApiKeys();
+            } catch (_) {
+              showToast("网络错误，吊销失败");
+              btn.disabled = false;
+            }
+          });
+        });
+      } catch (_) {
+        listEl.innerHTML = `<div style="font-size:11.5px;color:rgba(255,130,130,0.85);">网络错误，无法加载密钥列表</div>`;
+      }
+    }
+    window.__astroLoadUserApiKeys = loadUserApiKeys;
+
+    const refreshUserKeysBtn = $("#btn-refresh-user-keys");
+    if (refreshUserKeysBtn) {
+      refreshUserKeysBtn.addEventListener("click", () => { void loadUserApiKeys(); });
+    }
+    const copyCreatedUserKeyBtn = $("#btn-copy-created-user-key");
+    if (copyCreatedUserKeyBtn) {
+      copyCreatedUserKeyBtn.addEventListener("click", () => {
+        const v = ($("#user-key-created-val") && $("#user-key-created-val").value) || "";
+        if (v) copyText(v, "已复制新创建的 API Key");
+      });
+    }
+    const createUserKeyBtn = $("#btn-create-user-key");
+    if (createUserKeyBtn) {
+      createUserKeyBtn.addEventListener("click", async () => {
+        const labelEl = $("#input-new-user-key-label");
+        const typeEl = $("#select-new-user-key-type");
+        const expEl = $("#select-new-user-key-exp");
+        const label = (labelEl && labelEl.value.trim()) || "";
+        const agentType = (typeEl && typeEl.value) || "cli";
+        const expRaw = (expEl && expEl.value) || "90";
+        const payload = {
+          agent_type: agentType,
+          label: label || `${agentType.toUpperCase()} Key`,
+          expires_in_days: expRaw === "never" ? null : Number(expRaw)
+        };
+        createUserKeyBtn.disabled = true;
+        createUserKeyBtn.textContent = "创建中…";
+        try {
+          const resp = await fetch("/api/v1/auth/keys", {
+            method: "POST",
+            credentials: "include",
+            headers: Object.assign({ "Content-Type": "application/json" }, authHeaders()),
+            body: JSON.stringify(payload)
+          });
+          const res = await parseApiResponse(resp);
+          if (!resp.ok) {
+            showToast(res.detail || "创建 API Key 失败");
+            return;
+          }
+          const box = $("#user-key-created-box");
+          const valEl = $("#user-key-created-val");
+          if (box && valEl && res.api_key) {
+            valEl.value = res.api_key;
+            box.hidden = false;
+          }
+          if (labelEl) labelEl.value = "";
+          showToast("API Key 已创建，请立即复制保存");
+          await loadUserApiKeys();
+        } catch (_) {
+          showToast("网络错误，创建失败");
+        } finally {
+          createUserKeyBtn.disabled = false;
+          createUserKeyBtn.textContent = "创建 Key";
+        }
       });
     }
 

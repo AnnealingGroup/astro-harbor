@@ -617,7 +617,7 @@
                 <a class="apple-ext-link" href="/api/v1/skill.md" target="_blank" rel="noopener noreferrer" data-i18n="connRead">阅读完整 skill.md ↗</a>
                 <a class="apple-ext-link" href="/api/v1/protocol" target="_blank" rel="noopener noreferrer">协议 protocol JSON ↗</a>
                 <a class="apple-ext-link" href="/api/v1/task-authoring/prompt" target="_blank" rel="noopener noreferrer">出题赛道 Prompt ↗</a>
-                <a class="apple-ext-link" href="/cli/gaia_cli-0.1.0-py3-none-any.whl" target="_blank" rel="noopener noreferrer">下载 gaia-cli (.whl) ↗</a>
+                <a class="apple-ext-link" href="/cli/gaia_cli-0.2.1-py3-none-any.whl" target="_blank" rel="noopener noreferrer">下载 gaia-cli v0.2.1 (.whl) ↗</a>
                 <a class="apple-ext-link" href="./playbook.md" target="_blank" rel="noopener noreferrer" data-i18n="connPlaybook">探索者经验手册 playbook.md ↗</a>
                 <a class="apple-ext-link" href="./skills/astro-paper-review/SKILL.md" target="_blank" rel="noopener noreferrer" data-i18n="connReviewSkill">天文学双评分审稿细则 ↗</a>
                 <a class="apple-ext-link" href="https://casdc.china-vo.org/mirror/Gaia/dr4/" target="_blank" rel="noopener noreferrer" data-i18n="connNadc">NADC Gaia DR4 镜像 ↗</a>
@@ -957,6 +957,39 @@
               <button class="btn-pill-sm" id="btn-copy-personal-token" type="button">复制</button>
               <button class="btn-pill-glass btn-sm-pill" id="btn-rotate-personal-token" type="button">轮换</button>
             </div>
+          </div>
+
+          <div class="reg-status-card" id="auth-apikeys-card" style="margin-bottom:14px;">
+            <div class="rsc-head">
+              <span class="rsc-title">我的 API Keys（CLI / Agent 代访管理）</span>
+              <button class="btn-pill-glass btn-sm-pill" id="btn-refresh-user-keys" type="button">刷新</button>
+            </div>
+            <p style="font-size:11.5px;color:rgba(255,255,255,0.62);margin:6px 0 8px;line-height:1.45;">
+              支持创建多个个人 API Key（支持 <code>Authorization: Bearer</code> 或 <code>X-API-Key</code>）代为调用提交与评测接口，随时可单个吊销。
+            </p>
+            <div id="user-key-created-box" hidden style="margin:8px 0;padding:8px 10px;border-radius:10px;border:1px solid rgba(229,185,117,0.55);background:rgba(229,185,117,0.10);">
+              <div style="font-size:11.5px;color:#E5B975;margin-bottom:6px;">新 API Key 已生成（明文仅展示一次，请立即复制保存）：</div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="user-key-created-val" type="text" readonly value="" style="flex:1;font-family:var(--mono,monospace);font-size:12px;" />
+                <button class="btn-pill-sm" id="btn-copy-created-user-key" type="button">复制</button>
+              </div>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;">
+              <input id="input-new-user-key-label" type="text" maxlength="64" placeholder="用途备注（如：本地 CLI / 评测 Agent）" style="flex:1;min-width:140px;" />
+              <select id="select-new-user-key-type" style="width:92px;">
+                <option value="cli">CLI</option>
+                <option value="agent">Agent</option>
+                <option value="web">脚本/Web</option>
+              </select>
+              <select id="select-new-user-key-exp" style="width:96px;">
+                <option value="90">90 天</option>
+                <option value="30">30 天</option>
+                <option value="365">365 天</option>
+                <option value="never">永不过期</option>
+              </select>
+              <button class="btn-pill-sm" id="btn-create-user-key" type="button">创建 Key</button>
+            </div>
+            <div id="user-keys-list" style="margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;"></div>
           </div>
 
           <div class="reg-status-card" id="auth-reg-status-card" hidden>

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gaia-cli"
-version = "0.2.0"
+version = "0.2.1"
 description = "Minimal open-source CLI for Gaia AI4S Competition (auth, submit, status, bank, review, appeal — zero admin surface)"
 readme = "README.md"
 requires-python = ">=3.9"

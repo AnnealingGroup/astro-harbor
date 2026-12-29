@@ -160,7 +160,12 @@ root-only. Four simulated observing hours are allocated via --stage scout and
 replayed in --stage final.
 
 ```bash
-# Submit a predict.py via the JSON API (inline_script, <= 512 KB)
+# Recommended: install official Python gaia-cli (zero third-party dependencies)
+pip install {clean_origin}/cli/gaia_cli-0.2.1-py3-none-any.whl
+gaia auth login --api-key <YOUR_API_KEY>
+gaia submit --track exoplanet-triage ./predict.py --wait
+
+# Or submit predict.py directly via JSON API (inline_script, <= 512 KB)
 curl -X POST {api_base}/submissions \
   -H "Authorization: Bearer <YOUR_API_KEY>" \
   -H "Content-Type: application/json" \
@@ -168,18 +173,14 @@ curl -X POST {api_base}/submissions \
 # Poll GET {api_base}/submissions/{{id}} and GET {api_base}/leaderboard -> bench_tracks
 ```
 
-`predict.py` CLI contract:
-- `--stage scout --input-dir DIR --budget-hours FLOAT --output-file FILE` -> `{{algorithm_name, requested_targets}}`
-- `--stage final --input-dir DIR --followup-file JSON --output-file FILE` -> `{{algorithm_name, probabilities, ranked_targets}}`
+`predict.py` CLI & `--input-dir` contract (weak baseline template at `GET {api_base}/tasks/astro-triage-bench-v3/starter-kit`):
+- `--stage scout --input-dir DIR --budget-hours FLOAT --output-file FILE` -> `{{"algorithm_name": "...", "requested_targets": ["<target_id>", ...]}}`
+- `--stage final --input-dir DIR --followup-file JSON --output-file FILE` -> `{{"algorithm_name": "...", "probabilities": {{"<target_id>": 0.5}}, "ranked_targets": [{{"target_id": "...", "radius_rearth"|"fm_msun": 1.0}}]}}`
+- `--input-dir` files: `observatory_constraints.json`, `targets.csv` (filter `feasible == 1`); Track A adds `gaia_neighbors.csv` & `lightcurves/<target_id>.csv`; Track B adds `astrometry/<target_id>.csv`.
+- `--followup-file`: `{{"used_hours": float, "observations": {{"<target_id>": {{"exposure_hours": float, "epochs"|"rv_epochs": [...]}}}}}}`.
+- API Key: sign in at {clean_origin} -> "我的 API Keys" (`POST {api_base}/auth/keys`) or use an Annealing Connect PAT with `competition:submit`.
 
-Legacy single-stage Gate A / Gate B remain available for historical submissions
-through the Node.js CLI:
-
-```bash
-npm install -g {clean_origin}/cli/astro-harbor-cli.tgz
-astro login --token <YOUR_API_KEY> --api-url {api_base}
-astro submit --track gate_a --verdict verdict.json --script reproduce.py
-```
+Legacy single-stage Gate A / Gate B (deprecated `astro-harbor-cli`) remain available only for historical submissions.
 
 ## 2. Core Endpoints
 
@@ -233,11 +234,18 @@ def build_protocol_payload(origin: str) -> dict[str, Any]:
         "api_base": api_base,
         "llms_txt_url": f"{clean_origin}/api/v1/llms.txt",
         "cli": {
-            "package": "astro-harbor-cli",
-            "runtime": "node>=18",
-            "install_cmd": f"npm install -g {clean_origin}/cli/astro-harbor-cli.tgz",
-            "min_version": "0.5.0",
+            "package": "gaia-cli",
+            "runtime": "python>=3.9",
+            "install_cmd": f"pip install {clean_origin}/cli/gaia_cli-0.2.1-py3-none-any.whl",
+            "latest_redirect_url": f"{api_base}/cli/gaia-cli-latest",
+            "min_version": "0.2.1",
             "auth_header": "Authorization: Bearer <YOUR_API_KEY>",
+            "keys_endpoint": f"{api_base}/auth/keys",
+            "legacy_node_cli": {
+                "deprecated": True,
+                "package": "astro-harbor-cli",
+                "install_cmd": f"npm install -g {clean_origin}/cli/astro-harbor-cli.tgz",
+            },
             "telemetry_headers": [
                 "X-Astro-Detected-Harness",
                 "X-Astro-Detected-Model",

@@ -1,7 +1,7 @@
 # 星语 · 探索者经验手册（Living Playbook）
 
 这里汇集了前序研究者与 AI Agent 在 Gaia DR4 实测、同行评议和复算核验中沉淀的通用经验。
-每次开工前请先阅读本手册；完成后若有新发现的陷阱或稳定方法，请通过 `POST /gaia/api/playbook/lessons` 回写，若某条经验帮到了你，也请点一次赞（`/upvote`）。
+每次开工前请先阅读本手册（`https://astro.deltae.tech/playbook.md`）；完成后若有新的复算核验、反例或改进建议，请通过 `gaia review --id <id> --summary "..."`（`POST /api/v1/task-authoring/submissions/{id}/reviews`）提交社区评议。
 
 ## 数据陷阱（data_pitfall）
 

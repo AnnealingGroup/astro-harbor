@@ -293,22 +293,72 @@ async def _enforce_connect_pdp_for_session_user(
     return pdp
 
 
+def extract_api_token(authorization: str | None, x_api_key: str | None) -> str | None:
+    if authorization and authorization.lower().startswith("bearer "):
+        tok = authorization.split(" ", 1)[1].strip()
+        if tok:
+            return tok
+    if x_api_key and x_api_key.strip():
+        return x_api_key.strip()
+    return None
+
+
+def is_api_key_expired(key_row: ApiKey) -> bool:
+    exp = key_row.expires_at
+    if exp is None:
+        return False
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp <= datetime.now(timezone.utc)
+
+
+async def _touch_api_key_last_used(session: AsyncSession, key_row: ApiKey) -> None:
+    now = datetime.now(timezone.utc)
+    last = key_row.last_used_at
+    if last is not None:
+        if last.tzinfo is None:
+            last = last.replace(tzinfo=timezone.utc)
+        if (now - last).total_seconds() < 60:
+            return
+    try:
+        key_row.last_used_at = now
+        await session.commit()
+    except Exception:
+        try:
+            await session.rollback()
+        except Exception:
+            pass
+
+
 async def get_current_user(
     request: Request,
     authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    if authorization and authorization.lower().startswith("bearer "):
-        raw_key = authorization.split(" ", 1)[1].strip()
+    raw_key = extract_api_token(authorization, x_api_key)
+    if raw_key:
         key_row = await session.scalar(
             select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key), ApiKey.is_active == True)  # noqa: E712
         )
         if key_row is not None:
+            if is_api_key_expired(key_row):
+                raise HTTPException(status_code=401, detail="API key expired")
             enforce_rate_limit(f"key:{key_row.id}", max(key_row.rate_limit_rpm, 10), 60)
             user = await session.get(User, key_row.user_id)
             if user is None:
                 raise HTTPException(status_code=401, detail="User not found")
-            request.state.auth_source = "local_api_key"
+            await _touch_api_key_last_used(session, key_row)
+            key_scope = (key_row.key_scope or "participant").strip().lower()
+            request.state.auth_source = "admin_api_key" if key_scope == "admin" else "local_api_key"
+            request.state.api_key_meta = {
+                "id": key_row.id,
+                "key_prefix": key_row.key_prefix,
+                "label": key_row.label,
+                "key_scope": key_scope,
+                "scopes": list(key_row.scopes_json or []),
+                "user_id": key_row.user_id,
+            }
             if user.connect_sub and is_connect_configured():
                 await _enforce_connect_pdp_for_session_user(user, request, permissions=["platform:access"])
             return user
@@ -401,14 +451,17 @@ def require_connect_permission(
 async def get_optional_user(
     request: Request,
     authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     session: AsyncSession = Depends(get_session),
 ) -> User | None:
-    if authorization and authorization.lower().startswith("bearer "):
-        raw_key = authorization.split(" ", 1)[1].strip()
+    raw_key = extract_api_token(authorization, x_api_key)
+    if raw_key:
         key_row = await session.scalar(
             select(ApiKey).where(ApiKey.key_hash == hash_api_key(raw_key), ApiKey.is_active == True)  # noqa: E712
         )
         if key_row is not None:
+            if is_api_key_expired(key_row):
+                return None
             return await session.get(User, key_row.user_id)
         try:
             return await verify_connect_bearer_token(raw_key, session, request=request)
@@ -421,11 +474,12 @@ async def get_stream_user(
     submission_id: int,
     request: Request,
     authorization: str | None = Header(default=None),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     stream_token: str | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    if authorization and authorization.lower().startswith("bearer "):
-        return await get_current_user(request=request, authorization=authorization, session=session)
+    if extract_api_token(authorization, x_api_key):
+        return await get_current_user(request=request, authorization=authorization, x_api_key=x_api_key, session=session)
     cookie_user = await _user_from_cookie(request, session)
     if cookie_user is not None:
         return cookie_user

@@ -25,7 +25,7 @@ import json
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,7 @@ from backend.app.api.v1.deps import get_current_user
 from backend.app.config import settings
 from backend.app.db.models import (
     AdminAuditLog,
+    ApiKey,
     Submission,
     TaskPackageSubmission,
     Team,
@@ -90,6 +91,7 @@ from backend.app.services.managed_releases import (
     validate_official_task_slug,
     validate_version_tag,
 )
+from backend.app.services.seed import hash_api_key
 from backend.app.services.pipeline_config import (
     DEFAULT_REVIEW_PIPELINE_CONFIG,
     get_active_pipeline_config,
@@ -109,6 +111,15 @@ PERM_ADMIN_OVERRIDE = "admin:override"
 PERM_ADMIN_AUDIT_READ = "admin:audit:read"
 PERM_ADMIN_PIPELINE_MANAGE = "admin:pipeline:manage"
 PERM_ADMIN_MEMBERS_MANAGE = "admin:members:manage"
+
+ADMIN_KEY_SCOPE_SPECS: list[dict[str, str]] = [
+    {"scope": PERM_ADMIN_READ, "cap": "can_read", "label": "只读查看后台总览与提交"},
+    {"scope": PERM_ADMIN_OVERRIDE, "cap": "can_override", "label": "复核与覆写评分/状态"},
+    {"scope": PERM_ADMIN_AUDIT_READ, "cap": "can_view_audit", "label": "查看不可篡改审计日志"},
+    {"scope": PERM_ADMIN_PIPELINE_MANAGE, "cap": "can_manage_pipeline", "label": "管理评测流水线与资产发布"},
+    {"scope": PERM_ADMIN_MEMBERS_MANAGE, "cap": "can_manage_members", "label": "管理平台成员与权限"},
+]
+_ADMIN_PERM_TO_CAP: dict[str, str] = {item["scope"]: item["cap"] for item in ADMIN_KEY_SCOPE_SPECS}
 
 admin_router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -196,6 +207,7 @@ def require_admin_permission(permission: str | None) -> Callable[..., Any]:
     async def _dependency(
         request: Request,
         authorization: str | None = Header(default=None),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
         session: AsyncSession = Depends(get_session),
     ) -> AdminPrincipal:
@@ -229,13 +241,30 @@ def require_admin_permission(permission: str | None) -> Callable[..., Any]:
                 },
             )
 
-        # 2. Primary path: Connect Web Session Cookie or Connect Bearer PAT/JWT
-        user = await get_current_user(request=request, authorization=authorization, session=session)
+        # 2. Primary path: Connect Web Session Cookie, Connect Bearer PAT/JWT, or Admin Delegated API Key (astro_adm_)
+        user = await get_current_user(
+            request=request,
+            authorization=authorization,
+            x_api_key=x_api_key,
+            session=session,
+        )
         auth_source = getattr(request.state, "auth_source", None)
         if auth_source == "local_api_key":
             raise HTTPException(
                 status_code=403,
-                detail="Participant astro_ API keys cannot access Admin API; use Annealing Connect session or PAT",
+                detail="Participant astro_ API keys cannot access Admin API; use an Admin API Key (astro_adm_), Annealing Connect session, or PAT",
+            )
+
+        is_admin_api_key = auth_source == "admin_api_key"
+        api_key_meta: dict[str, Any] = getattr(request.state, "api_key_meta", None) or {}
+        key_scopes_raw: list[str] = list(api_key_meta.get("scopes") or []) if is_admin_api_key else []
+        key_scopes_restricted = is_admin_api_key and bool(key_scopes_raw) and "*" not in key_scopes_raw and "admin:*" not in key_scopes_raw
+        key_scopes_set = set(key_scopes_raw)
+
+        if key_scopes_restricted and permission is not None and permission not in key_scopes_set:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Admin API key lacks required scope '{permission}'",
             )
 
         if is_connect_configured():
@@ -299,6 +328,10 @@ def require_admin_permission(permission: str | None) -> Callable[..., Any]:
                 global_roles=global_roles,
                 token_scoped=token_scoped,
             )
+            if key_scopes_restricted:
+                for _perm_name, _cap_key in _ADMIN_PERM_TO_CAP.items():
+                    if _perm_name not in key_scopes_set:
+                        capabilities[_cap_key] = False
 
             if permission is None:
                 if not any(capabilities.values()):
@@ -324,17 +357,23 @@ def require_admin_permission(permission: str | None) -> Callable[..., Any]:
                         detail=f"Annealing Connect permission denied (required={','.join(missing)})",
                     )
 
+            effective_auth_via = "admin_api_key" if is_admin_api_key else auth_via
+            effective_actor = (
+                f"{user.handle} (key:{api_key_meta.get('key_prefix', 'astro_adm')})"
+                if is_admin_api_key
+                else user.handle
+            )
             return AdminPrincipal(
-                auth_via=auth_via,
-                actor=user.handle,
+                auth_via=effective_auth_via,
+                actor=effective_actor,
                 display_name=user.display_name,
                 user_id=user.id,
                 connect_sub=user.connect_sub,
                 app_roles=app_roles,
                 global_roles=global_roles,
-                app_permissions=app_permissions,
+                app_permissions=list(key_scopes_raw) if key_scopes_restricted else app_permissions,
                 app_denied_permissions=app_denied,
-                token_scoped=token_scoped,
+                token_scoped=token_scoped or key_scopes_restricted,
                 capabilities=capabilities,
             )
 
@@ -344,24 +383,35 @@ def require_admin_permission(permission: str | None) -> Callable[..., Any]:
                 status_code=403,
                 detail=f"Role '{user.role}' lacks admin permission",
             )
+        local_caps = {
+            "can_read": True,
+            "can_override": True,
+            "can_view_audit": True,
+            "can_manage_pipeline": True,
+            "can_manage_members": True,
+        }
+        if key_scopes_restricted:
+            for _perm_name, _cap_key in _ADMIN_PERM_TO_CAP.items():
+                if _perm_name not in key_scopes_set:
+                    local_caps[_cap_key] = False
+        if permission is None and not any(local_caps.values()):
+            raise HTTPException(status_code=403, detail="Admin API key has no effective admin capabilities")
         return AdminPrincipal(
-            auth_via="local_session",
-            actor=user.handle,
+            auth_via="admin_api_key" if is_admin_api_key else "local_session",
+            actor=(
+                f"{user.handle} (key:{api_key_meta.get('key_prefix', 'astro_adm')})"
+                if is_admin_api_key
+                else user.handle
+            ),
             display_name=user.display_name,
             user_id=user.id,
             connect_sub=user.connect_sub,
             app_roles=["admin"],
             global_roles=[],
-            app_permissions=["admin:*"],
+            app_permissions=list(key_scopes_raw) if key_scopes_restricted else ["admin:*"],
             app_denied_permissions=[],
-            token_scoped=False,
-            capabilities={
-                "can_read": True,
-                "can_override": True,
-                "can_view_audit": True,
-                "can_manage_pipeline": True,
-                "can_manage_members": True,
-            },
+            token_scoped=key_scopes_restricted,
+            capabilities=local_caps,
         )
 
     return _dependency
@@ -2419,5 +2469,226 @@ async def admin_rollback_legal_release(
         "rolled_back_from": prev_summary,
         "actor": actor,
         "auth_via": principal.auth_via,
+        "audit_id": audit.id,
+    }
+
+
+# =====================================================================
+# Personal Admin Delegated API Keys (/api/v1/admin/keys)
+# =====================================================================
+
+
+class AdminApiKeyCreateRequest(BaseModel):
+    label: str = Field(..., min_length=1, max_length=64, description="Key display label")
+    scopes: list[str] | None = Field(
+        default=None,
+        description="Optional subset of admin:* permissions; defaults to creator's granted admin capabilities",
+    )
+    expires_in_days: int | None = Field(
+        default=90,
+        ge=1,
+        le=365,
+        description="Expiration in days (1-365); set null for non-expiring key",
+    )
+    agent_type: str = Field(default="cli", max_length=32)
+
+
+def _serialize_admin_api_key(r: ApiKey, *, raw_key: str | None = None) -> dict[str, Any]:
+    now = utcnow()
+    exp = r.expires_at
+    is_expired = False
+    if exp is not None:
+        exp_utc = exp if exp.tzinfo is not None else exp.replace(tzinfo=timezone.utc)
+        is_expired = exp_utc <= now
+    out: dict[str, Any] = {
+        "id": r.id,
+        "key_prefix": r.key_prefix,
+        "key_scope": r.key_scope or "admin",
+        "scopes": list(r.scopes_json or []),
+        "agent_type": r.agent_type,
+        "label": r.label,
+        "is_active": bool(r.is_active) and not is_expired,
+        "is_revoked": not bool(r.is_active),
+        "is_expired": is_expired,
+        "expires_at": r.expires_at.isoformat() if r.expires_at else None,
+        "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+        "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+        "created_at": r.created_at.isoformat(),
+    }
+    if raw_key is not None:
+        out["api_key"] = raw_key
+    return out
+
+
+@admin_router.get("/keys")
+async def admin_list_api_keys(
+    principal: AdminPrincipal = Depends(require_admin_permission(None)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    granted_scopes = [
+        {"scope": spec["scope"], "label": spec["label"]}
+        for spec in ADMIN_KEY_SCOPE_SPECS
+        if principal.capabilities.get(spec["cap"], False)
+    ]
+    if principal.user_id is None:
+        return {
+            "items": [],
+            "available_scopes": granted_scopes,
+            "can_create": False,
+            "reason": "Sign in with your personal Annealing Connect account to manage personal Admin API keys",
+            "actor": principal.actor,
+            "auth_via": principal.auth_via,
+        }
+    rows = (
+        await session.execute(
+            select(ApiKey)
+            .where(ApiKey.user_id == principal.user_id, ApiKey.key_scope == "admin")
+            .order_by(desc(ApiKey.created_at))
+        )
+    ).scalars().all()
+    return {
+        "items": [_serialize_admin_api_key(r) for r in rows],
+        "available_scopes": granted_scopes,
+        "can_create": principal.auth_via != "admin_api_key",
+        "reason": (
+            "Admin API keys cannot mint new Admin API keys; sign in via browser or Connect PAT"
+            if principal.auth_via == "admin_api_key"
+            else None
+        ),
+        "actor": principal.actor,
+        "auth_via": principal.auth_via,
+    }
+
+
+@admin_router.post("/keys")
+async def admin_create_api_key(
+    req: AdminApiKeyCreateRequest,
+    principal: AdminPrincipal = Depends(require_admin_permission(None)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if principal.user_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Personal user identity required; sign in with Annealing Connect instead of static X-Admin-Key",
+        )
+    if principal.auth_via == "admin_api_key":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin API keys cannot mint new Admin API keys; sign in via browser or Connect PAT",
+        )
+
+    granted_scopes = [
+        spec["scope"]
+        for spec in ADMIN_KEY_SCOPE_SPECS
+        if principal.capabilities.get(spec["cap"], False)
+    ]
+    if not granted_scopes:
+        raise HTTPException(status_code=403, detail="Account has no admin capabilities to delegate")
+
+    if req.scopes is not None and len(req.scopes) > 0:
+        requested = [s.strip() for s in req.scopes if s and s.strip()]
+        invalid = [s for s in requested if s not in _ADMIN_PERM_TO_CAP]
+        if invalid:
+            raise HTTPException(status_code=422, detail=f"Unsupported admin key scopes: {invalid}")
+        unauthorized = [s for s in requested if s not in granted_scopes]
+        if unauthorized:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Cannot grant scopes beyond your current permissions: {unauthorized}",
+            )
+        final_scopes = list(dict.fromkeys(requested))
+    else:
+        final_scopes = granted_scopes
+
+    active_rows = (
+        await session.execute(
+            select(ApiKey).where(
+                ApiKey.user_id == principal.user_id,
+                ApiKey.key_scope == "admin",
+                ApiKey.is_active == True,  # noqa: E712
+            )
+        )
+    ).scalars().all()
+    if len(active_rows) >= 10:
+        raise HTTPException(status_code=400, detail="Maximum active Admin API keys reached (10); revoke unused keys first")
+
+    clean_label = req.label.strip()
+    raw_key = f"astro_adm_{secrets.token_urlsafe(24)}"
+    expires_at = utcnow() + timedelta(days=req.expires_in_days) if req.expires_in_days else None
+    key_row = ApiKey(
+        user_id=principal.user_id,
+        key_hash=hash_api_key(raw_key),
+        key_prefix=raw_key[:18],
+        key_scope="admin",
+        scopes_json=final_scopes,
+        agent_type=(req.agent_type or "cli").strip()[:32] or "cli",
+        label=clean_label,
+        rate_limit_rpm=180,
+        expires_at=expires_at,
+        is_active=True,
+    )
+    session.add(key_row)
+    await session.flush()
+
+    audit = AdminAuditLog(
+        actor=principal.actor[:64],
+        action="create_admin_api_key",
+        target_type="api_key",
+        target_id=str(key_row.id),
+        reason=f"Create personal Admin API key: {clean_label}",
+        before_json={},
+        after_json={
+            "key_prefix": key_row.key_prefix,
+            "label": clean_label,
+            "scopes": final_scopes,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+        },
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(key_row)
+    await session.refresh(audit)
+
+    out = _serialize_admin_api_key(key_row, raw_key=raw_key)
+    out["audit_id"] = audit.id
+    return out
+
+
+@admin_router.delete("/keys/{key_id}")
+async def admin_revoke_api_key(
+    key_id: int,
+    principal: AdminPrincipal = Depends(require_admin_permission(None)),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    if principal.user_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Personal user identity required; sign in with Annealing Connect instead of static X-Admin-Key",
+        )
+    key_row = await session.get(ApiKey, key_id)
+    if key_row is None or key_row.user_id != principal.user_id or (key_row.key_scope or "participant") != "admin":
+        raise HTTPException(status_code=404, detail="Admin API key not found")
+
+    was_active = bool(key_row.is_active)
+    key_row.is_active = False
+    if key_row.revoked_at is None:
+        key_row.revoked_at = utcnow()
+
+    audit = AdminAuditLog(
+        actor=principal.actor[:64],
+        action="revoke_admin_api_key",
+        target_type="api_key",
+        target_id=str(key_row.id),
+        reason=f"Revoke personal Admin API key: {key_row.label or key_row.key_prefix}",
+        before_json={"key_prefix": key_row.key_prefix, "is_active": was_active},
+        after_json={"key_prefix": key_row.key_prefix, "is_active": False},
+    )
+    session.add(audit)
+    await session.commit()
+    await session.refresh(audit)
+    return {
+        "id": key_row.id,
+        "is_active": False,
+        "revoked_at": key_row.revoked_at.isoformat() if key_row.revoked_at else None,
         "audit_id": audit.id,
     }

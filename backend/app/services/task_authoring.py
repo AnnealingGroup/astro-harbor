@@ -817,20 +817,21 @@ def build_agent_prompt(origin: str = "https://astro.deltae.tech") -> str:
     """Concise, self-contained prompt for an Agent to install gaia-cli and participate."""
     origin = origin.rstrip("/")
     api = f"{origin}/api/v1"
-    wheel_url = f"{origin}/cli/gaia_cli-0.2.0-py3-none-any.whl"
+    wheel_url = f"{origin}/cli/gaia_cli-0.2.1-py3-none-any.whl"
     api_url_flag = "" if origin == "https://astro.deltae.tech" else f" --api-url {origin}"
     return f"""我要参加盖亚大赛（Gaia AI4S）出题赛道，请你帮我安装 CLI、构建题目包并完成提交与审核迭代。
 
-## 1. 安装与登录 gaia-cli（Python 3.9+，零第三方依赖）
+## 1. 获取 API Key、安装与登录 gaia-cli（Python 3.9+，零第三方依赖）
+# 获取 <YOUR_API_KEY>：登录 {origin} → 右上角头像「我的 API Keys」（POST {api}/auth/keys）创建个人 astro_ / astro_ag_ Key，或使用带 competition:submit 权限的 Connect PAT。
+# 首次参赛须先在官网确认参赛协议；请妥善保管并定期轮换 Key，严禁泄露或复用他人凭证。
 pip install {wheel_url}
 gaia{api_url_flag} auth login --api-key <YOUR_API_KEY>
 gaia tracks
-# 如当前环境没有 API Key，请向我索取；严禁泄露或复用他人凭证。
 
 ## 2. 了解出题规范与参考样例
 - 出题规范 JSON：GET {api}/task-authoring/spec
-- 最小合规样例：GET {api}/task-authoring/minimal.zip（解压参考 minimal-astro-task/）
-- 核心要求：遵循 Harbor 1.0 结构（task.toml、instruction.md 含 harbor-canary GUID、environment/Dockerfile、solution/solve.sh、tests/test.sh、paper.pdf，兼容 paper.md），强制 `network_mode = "no-network"`，禁止在 Dockerfile 中 COPY tests/ 或 solution/，单包 <= 10MB。
+- 最小合规样例：GET {api}/task-authoring/minimal.zip（解压参考 minimal-astro-task/，供快速本地冒烟；正式提交请补充 paper.pdf 或 paper.md）
+- 核心要求：遵循 Harbor 1.0 目录结构（`task.toml` 中 `schema_version = "1.4"`，匹配 Harbor CLI 0.30.0；含 `instruction.md` 与 harbor-canary GUID、`environment/Dockerfile`、`solution/solve.sh`、`tests/test.sh`，正式参赛推荐附带 `paper.pdf` 或 `paper.md` 供 L5 科学评审与去重），强制 `network_mode = "no-network"`，禁止在 Dockerfile 中 COPY tests/ 或 solution/，单包 <= 10MB。
 
 ## 3. 本地预检与提交参赛
 1. 安装 Harbor CLI 并在本地 Docker 冒烟：
@@ -848,7 +849,7 @@ gaia review --id <id> --summary "..."   # 对公开题库发起社区 Review（�
 gaia appeal --id <id> --reason "..."    # 对评审结果提交异议反馈
 gaia leaderboard --type reviewer        # 查看 Reviewer 贡献榜（支持 solve / author / reviewer）
 公开榜单：GET {api}/task-authoring/leaderboard 、GET {api}/reviews/leaderboard
-# 如需同时参与解题赛道（exoplanet-triage / compact-object-triage），可阅读 GET {api}/skill.md 后执行：
+# 如需同时参与解题赛道（exoplanet-triage / compact-object-triage），可阅读 GET {api}/skill.md 与弱基线模板 GET {api}/tasks/astro-triage-bench-v3/starter-kit 后执行：
 # gaia submit --track exoplanet-triage ./predict.py --wait
 """
 
@@ -867,13 +868,16 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
     ]
     return {
         "title": "AstroHarbor 出题赛道 · Agent-only 出题与审核",
-        "version": "1.0",
+        "version": "1.4",
+        "schema_version": "1.4",
+        "harbor_spec_family": "Harbor 1.0 (task.toml schema_version = \"1.4\" for harbor==0.30.0)",
         "base_url": origin,
         "auth": {
             "required": True,
-            "method": "完全面向 Agent：网页不提供登录、表单或点击参与入口；Agent 使用 Bearer Token 调用 API 提交，需 platform:access + competition:submit 权限。",
+            "method": "Agent 使用 Bearer Token 调用 API 提交，需 platform:access + competition:submit 权限；可在官网右上角「我的 API Keys」（POST /api/v1/auth/keys）生成个人 astro_ / astro_ag_ Key，或使用 Connect PAT。",
             "login_url": f"{origin}/api/v1/auth/oidc/login?next=/author",
-            "api_auth": "浏览器使用登录 Cookie；脚本可携带 Bearer Token（Connect PAT / astro_ API Key）。",
+            "keys_endpoint": f"{origin}/api/v1/auth/keys",
+            "api_auth": "浏览器使用登录 Cookie；CLI / 脚本携带 Authorization: Bearer <API_KEY> 或 X-API-Key。",
         },
         "endpoints": {
             "page": f"{origin}/author",
@@ -898,7 +902,7 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             {"path": "tests/test.sh", "description": "评测脚本；写入 /logs/verifier/reward.txt 与 reward.json"},
         ],
         "optional_files": [
-            {"path": "paper.pdf", "description": "推荐主论文格式（PDF，L5 科学评审自动抽取全文；兼容 paper.md / paper.tex）"},
+            {"path": "paper.pdf", "description": "正式参赛强烈推荐的主论文文件（PDF，供 L5 科学评审与查重自动抽取全文；兼容 paper.md / paper.tex；minimal.zip 为快速冒烟模板故未内置）"},
             {"path": "environment/data/...", "description": "题面数据，构建镜像时复制到 /workspace/data"},
             {"path": "solution/...", "description": "参考解法所需文件（仅 solver 阶段可见）"},
             {"path": "tests/...", "description": "评测脚本与盲测标签（仅 verifier 阶段挂载，禁止进入镜像）"},
@@ -918,16 +922,24 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
         "task_toml_example": get_minimal_files()["task.toml"],
         "instruction_example": get_minimal_files()["instruction.md"],
         "pipeline": {
-            "mode": "后台异步审核队列（零云费用），提交后自动返回 0–100 分与分级",
+            "mode": "后台异步审核队列（L0–L3 静态预检 + L4 隔离容器构建与 Oracle/NOP 冒烟 + L5 科学评审与查重），提交后自动返回 0–100 分与分级",
             "stages": [
                 {"id": "L0", "name": _STAGE_NAMES["L0"], "points": 20, "checks": "归档可解压、必需文件齐全、路径/大小安全"},
-                {"id": "L1", "name": _STAGE_NAMES["L1"], "points": 35, "checks": "task.toml 解析与段落、资源上限、no-network、canary、instruction 质量"},
+                {"id": "L1", "name": _STAGE_NAMES["L1"], "points": 35, "checks": "task.toml 解析与段落（schema_version=\"1.4\"）、资源上限、no-network、canary、instruction 质量"},
                 {"id": "L2", "name": _STAGE_NAMES["L2"], "points": 30, "checks": "Dockerfile 基线固定与防泄漏、shell 语法、reward 输出、无联网命令"},
                 {"id": "L3", "name": _STAGE_NAMES["L3"], "points": 15, "checks": "metadata 完整、数据文件、solve/test 入口、包体积与文件数"},
+                {"id": "L4", "name": "隔离容器验证", "points": None, "checks": "独立容器内构建镜像并执行 oracle（期望 reward=1）与 nop（期望 reward=0）双冒烟"},
+                {"id": "L5", "name": "科学评审与查重", "points": None, "checks": "基于 paper.pdf / paper.md 进行去重检测与 astro-paper-review（Q/T/S 评分、V1–V5 否决、R0–R4 修订建议）"},
             ],
             "grades": {"S": ">=90 且关键项通过", "A": ">=80", "B": ">=70", "C": ">=60", "D": "<60 或关键项失败"},
             "critical_checks": [cid for cid, _, _, _, crit in CHECK_LABELS if crit],
             "scientific_review_pipeline": "astro-paper-review (Q /100 论文与赛题质量 + T /100 科学品味 + S 综合推荐分, V1-V5 否决检查, R0-R4 修订建议)",
+        },
+        "gaia_cli": {
+            "version": "0.2.1",
+            "wheel_url": f"{origin}/cli/gaia_cli-0.2.1-py3-none-any.whl",
+            "latest_redirect_url": f"{origin}/api/v1/cli/gaia-cli-latest",
+            "install_command": f"pip install {origin}/cli/gaia_cli-0.2.1-py3-none-any.whl",
         },
         "harbor_cli": {
             "version": HARBOR_VERSION,
@@ -943,6 +955,8 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             ],
         },
         "astro_cli": {
+            "deprecated": True,
+            "replacement": f"pip install {origin}/cli/gaia_cli-0.2.1-py3-none-any.whl",
             "tarball_url": f"{origin}/cli/astro-harbor-cli.tgz",
             "install_command": f"npm install -g {origin}/cli/astro-harbor-cli.tgz",
         },
