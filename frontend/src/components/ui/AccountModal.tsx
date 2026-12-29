@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api, ApiKeyMeta, PublicUser } from "../../api/client";
 import { IconCheck, IconCopy, IconShieldCheck, IconUser, IconX } from "../icons/Icons";
+import { IconAnnealingLogo, IconGitHubLogo, IconTashanLogo } from "../icons/BrandIcons";
 import { CodeCopyButton } from "./CodeCopyButton";
 import { AGREEMENT_VERSION, LegalConsentBox, PoweredByCorner } from "./LegalConsentBox";
 
@@ -576,7 +577,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     className="interactive-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold"
                     style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                   >
-                    <IconShieldCheck size={14} />
+                    <IconTashanLogo size={15} />
                     <span>他山认证登录</span>
                   </a>
                   <a
@@ -594,7 +595,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       border: "1px solid rgba(255, 255, 255, 0.08)",
                     }}
                   >
-                    <IconShieldCheck size={14} />
+                    <IconAnnealingLogo size={15} />
                     <span>退火账号登录 / 注册</span>
                   </a>
                   <a
@@ -612,7 +613,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                       border: "1px solid rgba(255, 255, 255, 0.08)",
                     }}
                   >
-                    <IconShieldCheck size={14} />
+                    <IconGitHubLogo size={14} />
                     <span>GitHub 认证登录</span>
                   </a>
                 </div>

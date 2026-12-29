@@ -18,6 +18,7 @@ import {
   ReviewPipelineConfig,
 } from "../api/client";
 import { IconCheck, IconShieldCheck, IconX } from "../components/icons/Icons";
+import { IconAnnealingLogo, IconGitHubLogo, IconTashanLogo } from "../components/icons/BrandIcons";
 import { ManagedAssetsPanel } from "../components/admin/ManagedAssetsPanel";
 import { AdminApiDocsPanel } from "../components/admin/AdminApiDocsPanel";
 import { AGREEMENT_VERSION, LegalConsentBox, PoweredByCorner } from "../components/ui/LegalConsentBox";
@@ -1301,7 +1302,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       }}
                       className="sw-btn-primary"
                     >
-                      <IconShieldCheck size={14} />
+                      <IconTashanLogo size={15} />
                       <span>他山认证登录</span>
                     </a>
                     <a
@@ -1319,7 +1320,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         borderColor: "rgba(255, 255, 255, 0.08)",
                       }}
                     >
-                      <IconShieldCheck size={14} />
+                      <IconAnnealingLogo size={15} />
                       <span>退火账号登录 / 注册</span>
                     </a>
                     <a
@@ -1337,7 +1338,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         borderColor: "rgba(255, 255, 255, 0.08)",
                       }}
                     >
-                      <IconShieldCheck size={14} />
+                      <IconGitHubLogo size={14} />
                       <span>GitHub 认证登录</span>
                     </a>
                   </>

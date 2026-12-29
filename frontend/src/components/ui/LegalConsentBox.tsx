@@ -176,6 +176,6 @@ export const PoweredByCorner: React.FC<{ className?: string }> = ({ className = 
     className={`flex justify-end pt-3 text-[10px] font-normal tracking-wide opacity-45 ${className}`}
     style={{ color: "var(--sw-dim, var(--ink-muted, #94a3b8))" }}
   >
-    <span>{PLATFORM_OPERATOR} · 退火科技提供技术支持 · v{AGREEMENT_VERSION}</span>
+    <span>退火科技提供技术支持 · v{AGREEMENT_VERSION}</span>
   </div>
 );
