@@ -1534,6 +1534,77 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         </div>
       </div>
 
+      {/* Online Evaluation GitHub Repositories Banner */}
+      <div
+        className="sw-bento p-5 sm:p-6"
+        style={{
+          borderColor: "rgba(214, 179, 106, 0.35)",
+          background:
+            "linear-gradient(135deg, rgba(214, 179, 106, 0.08) 0%, rgba(16, 22, 34, 0.65) 100%)",
+        }}
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="sw-mono inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                style={{ backgroundColor: "var(--sw-gold-soft)", color: "var(--sw-gold)" }}
+              >
+                GitHub · CI/CD 自动部署
+              </span>
+              <h2 className="text-[15px] font-medium" style={{ color: "var(--sw-ink)" }}>
+                线上评测服务 GitHub 仓库
+              </h2>
+            </div>
+            <p className="text-[13px] leading-relaxed" style={{ color: "var(--sw-ink)" }}>
+              管理员可以通过这两个仓库的 PR 和合并，来改变线上已运行的评测服务
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:min-w-[500px]">
+            <a
+              href="https://github.com/AnnealingGroup/gaia-review"
+              target="_blank"
+              rel="noreferrer"
+              className="sw-panel group flex items-center justify-between gap-3 px-4 py-3 transition-all hover:opacity-95"
+              style={{ borderColor: "rgba(214, 179, 106, 0.28)" }}
+            >
+              <div className="min-w-0">
+                <div className="sw-mono truncate text-[13px] font-medium" style={{ color: "var(--sw-gold)" }}>
+                  AnnealingGroup/gaia-review
+                </div>
+                <div className="mt-0.5 text-[11.5px]" style={{ color: "var(--sw-muted)" }}>
+                  评测 Pipeline 仓库（Review &amp; Verifier）
+                </div>
+              </div>
+              <span className="sw-mono shrink-0 text-[12px]" style={{ color: "var(--sw-gold)" }}>
+                GitHub ↗
+              </span>
+            </a>
+
+            <a
+              href="https://github.com/AnnealingGroup/gaia-official-question"
+              target="_blank"
+              rel="noreferrer"
+              className="sw-panel group flex items-center justify-between gap-3 px-4 py-3 transition-all hover:opacity-95"
+              style={{ borderColor: "rgba(214, 179, 106, 0.28)" }}
+            >
+              <div className="min-w-0">
+                <div className="sw-mono truncate text-[13px] font-medium" style={{ color: "var(--sw-gold)" }}>
+                  AnnealingGroup/gaia-official-question
+                </div>
+                <div className="mt-0.5 text-[11.5px]" style={{ color: "var(--sw-muted)" }}>
+                  官方题目仓库（Official Questions）
+                </div>
+              </div>
+              <span className="sw-mono shrink-0 text-[12px]" style={{ color: "var(--sw-gold)" }}>
+                GitHub ↗
+              </span>
+            </a>
+          </div>
+        </div>
+      </div>
+
       {/* Toast Banner */}
       {toast && (
         <div
