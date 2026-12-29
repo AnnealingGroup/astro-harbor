@@ -23,6 +23,7 @@ on:
       - "frontend/**"
       - "gaia-cli/**"
       - "pyproject.toml"
+      - ".github/workflows/deploy-astro.yml"
 
 permissions:
   contents: read
@@ -40,11 +41,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Install backend dependencies and run tests
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ./vendor/annealing-connect -e ".[dev]"
+          python -m pip install --retries 5 --timeout 30 --upgrade pip
+          pip install --retries 5 --timeout 30 -e ./vendor/annealing-connect -e ".[dev]"
           pytest backend/tests/test_admin_connect_rbac.py backend/tests/test_teams_and_admin_features.py backend/tests/test_agreements.py -v
           PYTHONPATH=gaia-cli/src:gaia-cli python -m unittest discover -s gaia-cli/tests -v
 
@@ -95,8 +97,18 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<'EOF'
+          Host *
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 10
+            ServerAliveCountMax 3
+            ConnectionAttempts 3
+          EOF
+          chmod 600 ~/.ssh/config
 
-      - name: Backup current production files
+      - name: Normalize target ownership and backup current production files
         env:
           DEPLOY_USER: ${{ secrets.ASTRO_DEPLOY_USER }}
           DEPLOY_HOST: ${{ secrets.ASTRO_DEPLOY_HOST }}
@@ -104,9 +116,17 @@ jobs:
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
           TS="$(date -u +%Y%m%dT%H%M%SZ)"
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "${DEPLOY_USER}@${DEPLOY_HOST}" "
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "
             set -euo pipefail
-            mkdir -p '${DEPLOY_PATH}/backups/ci'
+            DEPLOY_OWNER=\"\$(id -un):\$(id -gn)\"
+            sudo mkdir -p '${DEPLOY_PATH}/backups/ci' '${DEPLOY_PATH}/backend' '${DEPLOY_PATH}/verifier_engine' '${DEPLOY_PATH}/portal' '${DEPLOY_PATH}/frontend/dist-admin'
+            sudo chown -R \"\${DEPLOY_OWNER}\" \
+              '${DEPLOY_PATH}/backups/ci' \
+              '${DEPLOY_PATH}/backend' \
+              '${DEPLOY_PATH}/verifier_engine' \
+              '${DEPLOY_PATH}/portal' \
+              '${DEPLOY_PATH}/frontend/dist-admin'
+            [ -f '${DEPLOY_PATH}/pyproject.toml' ] && sudo chown \"\${DEPLOY_OWNER}\" '${DEPLOY_PATH}/pyproject.toml' || true
             BDIR='${DEPLOY_PATH}/backups/ci/ci-${TS}-${SHORT_SHA}'
             mkdir -p \"\$BDIR\"
             cp -a '${DEPLOY_PATH}/backend' \"\$BDIR/backend\"
@@ -182,12 +202,20 @@ jobs:
           DEPLOY_HOST: ${{ secrets.ASTRO_DEPLOY_HOST }}
           SERVICE_NAME: ${{ vars.ASTRO_SERVICE_NAME }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "${DEPLOY_USER}@${DEPLOY_HOST}" "
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "
             set -euo pipefail
             sudo systemctl restart '${SERVICE_NAME}'
-            sleep 2
-            sudo systemctl is-active --quiet '${SERVICE_NAME}'
-            echo 'Service active: ${SERVICE_NAME}'
+            for i in \$(seq 1 30); do
+              if sudo systemctl is-active --quiet '${SERVICE_NAME}' && curl -fsS --max-time 3 http://127.0.0.1:8788/api/v1/health >/dev/null 2>&1; then
+                echo \"Service active and healthy after \${i}s: ${SERVICE_NAME}\"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo 'ERROR: Service failed to become healthy within 30s' >&2
+            sudo systemctl status '${SERVICE_NAME}' --no-pager || true
+            sudo journalctl -u '${SERVICE_NAME}' -n 30 --no-pager || true
+            exit 1
           "
 
   verify-astro:
@@ -210,6 +238,16 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<'EOF'
+          Host *
+            BatchMode yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+            ServerAliveInterval 10
+            ServerAliveCountMax 3
+            ConnectionAttempts 3
+          EOF
+          chmod 600 ~/.ssh/config
 
       - name: Verify production services over SSH
         env:
@@ -217,7 +255,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.ASTRO_DEPLOY_HOST }}
           SERVICE_NAME: ${{ vars.ASTRO_SERVICE_NAME }}
         run: |
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "${DEPLOY_USER}@${DEPLOY_HOST}" "
+          ssh "${DEPLOY_USER}@${DEPLOY_HOST}" "
             set -euo pipefail
             systemctl is-active --quiet '${SERVICE_NAME}'
             systemctl is-active --quiet astro-eval-tunnel.service
@@ -231,25 +269,30 @@ jobs:
           ASTRO_ADMIN_API_KEY: ${{ secrets.ASTRO_ADMIN_API_KEY }}
         run: |
           set -euo pipefail
+          CURL_OK=(curl -fsS --connect-timeout 10 --max-time 20 --retry 4 --retry-delay 2 --retry-all-errors)
+          CURL_CODE=(curl -sS --connect-timeout 10 --max-time 20 --retry 4 --retry-delay 2 --retry-connrefused -o /dev/null -w '%{http_code}')
+
           # 1. Health endpoint
-          HEALTH="$(curl -fsS "${ASTRO_BASE_URL}/api/v1/health")"
+          HEALTH="$("${CURL_OK[@]}" "${ASTRO_BASE_URL}/api/v1/health")"
           echo "Health response: ${HEALTH}"
           python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d.get("status")=="ok", d' "$HEALTH"
 
           # 2. Portal & Admin pages (verify StarWhisper portal is not overwritten by React admin)
-          PORTAL_HTML="$(curl -fsS "${ASTRO_BASE_URL}/")"
+          PORTAL_HTML="$("${CURL_OK[@]}" "${ASTRO_BASE_URL}/")"
           echo "$PORTAL_HTML" | grep -q "review_portal.js"
-          ADMIN_HTML="$(curl -fsS "${ASTRO_BASE_URL}/admin")"
+          ADMIN_HTML="$("${CURL_OK[@]}" "${ASTRO_BASE_URL}/admin")"
           echo "$ADMIN_HTML" | grep -q "/assets/index-"
 
           # 3. OIDC issuer discovery
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "${ASTRO_OIDC_ISSUER}/.well-known/openid-configuration")" = "200"
+          OIDC_CODE="$("${CURL_CODE[@]}" "${ASTRO_OIDC_ISSUER}/.well-known/openid-configuration")"
+          echo "OIDC discovery: HTTP ${OIDC_CODE}"
+          test "$OIDC_CODE" = "200"
 
           # 4. Admin API credential enforcement (no key -> 401/403, valid key -> 200)
-          UNAUTH_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "${ASTRO_BASE_URL}/api/v1/admin/overview")"
+          UNAUTH_CODE="$("${CURL_CODE[@]}" "${ASTRO_BASE_URL}/api/v1/admin/overview")"
           echo "Admin overview without key: HTTP ${UNAUTH_CODE}"
           test "$UNAUTH_CODE" = "401" -o "$UNAUTH_CODE" = "403"
 
-          AUTH_CODE="$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Admin-Key: ${ASTRO_ADMIN_API_KEY}" "${ASTRO_BASE_URL}/api/v1/admin/overview")"
+          AUTH_CODE="$("${CURL_CODE[@]}" -H "X-Admin-Key: ${ASTRO_ADMIN_API_KEY}" "${ASTRO_BASE_URL}/api/v1/admin/overview")"
           echo "Admin overview with ASTRO_ADMIN_API_KEY: HTTP ${AUTH_CODE}"
           test "$AUTH_CODE" = "200"
