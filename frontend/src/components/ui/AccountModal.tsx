@@ -578,7 +578,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                     style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                   >
                     <IconTashanLogo size={15} />
-                    <span>他山认证登录</span>
+                    <span>他山认证登录 / 注册</span>
                   </a>
                   <a
                     href={`${oidcLoginUrl}${oidcLoginUrl.includes("?") ? "&" : "?"}provider=annealing&agree_terms=1&major_outcome_opt_in=0&agreement_version=${AGREEMENT_VERSION}`}
@@ -588,12 +588,8 @@ export const AccountModal: React.FC<AccountModalProps> = ({
                         setLegalError(true);
                       }
                     }}
-                    className="interactive-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: "rgba(255, 255, 255, 0.04)",
-                      color: "rgba(255, 255, 255, 0.56)",
-                      border: "1px solid rgba(255, 255, 255, 0.08)",
-                    }}
+                    className="interactive-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-ink)" }}
                   >
                     <IconAnnealingLogo size={15} />
                     <span>退火账号登录 / 注册</span>

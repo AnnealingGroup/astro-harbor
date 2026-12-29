@@ -1303,7 +1303,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       className="sw-btn-primary"
                     >
                       <IconTashanLogo size={15} />
-                      <span>他山认证登录</span>
+                      <span>他山认证登录 / 注册</span>
                     </a>
                     <a
                       href={adminAnnealingHref}
@@ -1313,12 +1313,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           setAdminLegalError(true);
                         }
                       }}
-                      className="sw-btn-glass"
-                      style={{
-                        backgroundColor: "rgba(255, 255, 255, 0.04)",
-                        color: "rgba(255, 255, 255, 0.56)",
-                        borderColor: "rgba(255, 255, 255, 0.08)",
-                      }}
+                      className="sw-btn-primary"
                     >
                       <IconAnnealingLogo size={15} />
                       <span>退火账号登录 / 注册</span>
