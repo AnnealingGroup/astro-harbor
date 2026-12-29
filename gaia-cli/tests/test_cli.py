@@ -109,7 +109,20 @@ class GaiaCLITest(unittest.TestCase):
         parser = build_parser()
         sub_actions = [a for a in parser._actions if getattr(a, "dest", None) == "command"]
         commands = set(sub_actions[0].choices.keys())
-        self.assertEqual(commands, {"auth", "tracks", "submit", "status", "submissions"})
+        self.assertEqual(
+            commands,
+            {
+                "auth",
+                "tracks",
+                "submit",
+                "status",
+                "submissions",
+                "bank",
+                "review",
+                "appeal",
+                "leaderboard",
+            },
+        )
         self.assertNotIn("admin", commands)
 
     def test_auth_and_submit_flow(self) -> None:
