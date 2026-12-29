@@ -12,6 +12,7 @@ build/
 # Node / Frontend
 node_modules/
 frontend/dist/
+frontend/dist-admin/
 frontend/.vite/
 frontend/tsconfig.tsbuildinfo
 

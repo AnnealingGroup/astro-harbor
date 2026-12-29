@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星语 · 盖亚太空望远镜科学发现 AI 挑战赛</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23050608'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e8c682'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23ffffff' stroke-opacity='0.35' stroke-width='1.5'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=20261228h" />
+  <style>
+    #starboard-tabs { flex-shrink: 0; }
+    .paper-article a { overflow-wrap: anywhere; }
+    @media (max-width: 960px) {
+      #view-seek .catalog-header, #view-starboard .catalog-header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 16px;
+      }
+      .topbar-inner { gap: 8px; }
+      .topbar-left { min-width: 0; flex-shrink: 0; }
+      .primary-nav { overflow-x: auto; }
+      .topbar-right { flex-shrink: 0; }
+    }
+    @media (max-width: 660px) {
+      .topbar { height: auto; }
+      .topbar-inner { flex-wrap: wrap; padding: 8px 12px; }
+      .primary-nav { order: 3; width: 100%; justify-content: space-between; gap: 2px; }
+      .nav-tab { padding: 7px 8px; }
+      #starboard-tabs { display: grid; grid-template-columns: 1fr 1fr; width: 100%; border-radius: 18px; }
+      #starboard-tabs .seg-btn { padding: 9px 4px; }
+      .catalog-head-actions { flex-wrap: wrap; }
+      .task-metrics-grid { grid-template-columns: 1fr; }
+      .official-task-row { padding: 20px; gap: 18px; grid-template-columns: minmax(0, 1fr); }
+      .task-plot-well { max-width: 100%; }
+    }
+  </style>
+</head>
+<body class="mode-home">
+  <!-- ======================================================================
+       56px Seamless Frosted-Glass Apple Navigation Bar
+       ====================================================================== -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button class="brand-mark" id="nav-brand" type="button">
+          <span class="brand-cn" data-i18n="brandCn">星语</span>
+          <span class="brand-sub" id="brand-sub" data-i18n="brandSub">盖亚太空望远镜科学发现 AI 挑战赛</span>
+        </button>
+      </div>
+
+      <nav class="primary-nav" aria-label="主导航">
+        <button class="nav-tab active" data-stage="home" data-i18n="navHome" type="button">首页</button>
+        <button class="nav-tab" data-stage="seek" data-i18n="navSeek" type="button">新手任务</button>
+        <button class="nav-tab" data-stage="square" data-i18n="navSquare" type="button">发现广场</button>
+        <button class="nav-tab" data-stage="starboard" data-i18n="navStarboard" type="button">公开星榜</button>
+        <button class="nav-tab" data-stage="connect" data-i18n="navConnect" type="button">快速上手</button>
+      </nav>
+
+      <div class="topbar-right">
+        <a class="nav-util" id="nav-admin-link" href="/admin" title="后台管理控制台" style="text-decoration:none;display:none;">后台</a>
+        <button class="nav-util" id="btn-lang" type="button" title="Switch language">EN</button>
+        <button class="nav-auth" id="btn-auth-top" type="button" data-i18n="navLogin">登录 / 注册</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       VIEW 1: HOME — Pure OLED #000000 Cosmic Hero + Dynamic Island + Apple Bento
+       ====================================================================== -->
+  <main class="view-pane active" id="view-home">
+    <section class="sky-stage">
+      <canvas class="sky-canvas" id="canvas-skymap"></canvas>
+      <div class="sky-tooltip" id="sky-tooltip"></div>
+      <div class="sky-explorer-card" id="sky-explorer-card" aria-hidden="true" role="dialog" aria-label="探索者档案"></div>
+
+      <!-- Editorial Hero Block in Upper-Left Deep Void -->
+      <div class="sky-editorial-overlay">
+        <div class="sky-hero-copy">
+          <h1 class="sky-headline" data-i18n="heroTitle">在星图中，寻找下一个新世界</h1>
+          <p class="sky-subtitle" data-i18n="heroSub">欧洲空间局 Gaia DR4 公开了 28 亿颗恒星的位置、运动与光变。<br />一颗看似普通的恒星，可能正被行星牵引，也可能与致密暗伴星相伴。</p>
+          <div class="sky-actions">
+            <button class="btn-pill-white" id="hero-enter" type="button" data-i18n="heroCta1">开始探索</button>
+            <button class="btn-pill-glass" id="hero-register" type="button" data-i18n="heroRegisterCta">报名参赛</button>
+            <button class="apple-link hero-sub-link" id="hero-guide" type="button" data-i18n="heroCta2">快速上手 ›</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Calm static legend in bottom-left void (zero flickering text!) -->
+      <div class="sky-legend" aria-label="星图图例">
+        <span class="legend-item"><span class="legend-bh" aria-hidden="true"></span><span data-i18n="legendBh">致密天体候选</span></span>
+        <span class="legend-item"><span class="legend-exo" aria-hidden="true"></span><span data-i18n="legendExo">系外行星候选</span></span>
+        <span class="legend-item"><span class="legend-var" aria-hidden="true"></span><span data-i18n="legendVar">光变与异常线索</span></span>
+        <span class="legend-item"><span class="legend-star" aria-hidden="true"></span><span data-i18n="legendStar">探索者星火</span></span>
+      </div>
+
+      <!-- Centered Floating Frosted-Glass "Dynamic Island" Evolution Capsule -->
+      <div class="sky-island-dock">
+        <div class="sky-island" role="group" aria-label="银河演化时间轴">
+          <button class="island-play-btn" id="btn-sky-play" type="button" aria-label="播放或暂停演化" title="播放 / 暂停 / 重放演化">
+            <svg id="sky-play-icon" width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <rect x="2.2" y="1.5" width="2.6" height="9" rx="0.8" />
+              <rect x="7.2" y="1.5" width="2.6" height="9" rx="0.8" />
+            </svg>
+          </button>
+          <span class="island-day" id="sky-day-label">Day 1 / 20</span>
+          <input class="island-range" id="sky-day-range" type="range" min="1" max="20" step="0.05" value="1" aria-label="星图点亮演化时间轴" />
+          <span class="island-lit" id="sky-lit-note">128 天区已点亮</span>
+          <button class="island-chip" id="btn-healpix" type="button" data-i18n="skyGridBtn">银道网格</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 0: Compact Gaia DR4 Space Telescope Intro (Pure OLED Hairline) -->
+    <section class="home-gaia-band">
+      <div class="editorial-wrap gaia-intro-grid reveal-up">
+        <div class="gaia-intro-copy">
+          <div class="path-kicker" data-i18n="gaiaKicker">数据来源与科学背景</div>
+          <h2 class="gaia-intro-title" data-i18n="gaiaTitle">为什么从 Gaia DR4 出发</h2>
+          <p class="gaia-intro-p" data-i18n="gaiaP1">欧洲空间局 Gaia 太空望远镜持续以毫角秒级精度绘制银河系三维星图。2026 年 12 月释放的 Gaia DR4 公开了约 28 亿颗天体的处理结果，涵盖历元天体测量、多波段测光、视向速度与光谱时间序列。</p>
+          <p class="gaia-intro-p" data-i18n="gaiaP2">借助 AI 智能体筛选异常、用公开同行评议与反例排查误报信号，只有经得起独立复算检验的系外行星与致密暗伴星线索，才会进入科研级望远镜的后随观测申请。</p>
+          <div class="gaia-table-pills" aria-label="核心公开数据表">
+            <span class="gt-pill">NssTwoBodyOrbit</span>
+            <span class="gt-pill">NssMasses</span>
+            <span class="gt-pill">OpticalPair</span>
+            <span class="gt-pill">GaiaSourceWithRv</span>
+          </div>
+        </div>
+        <div class="gaia-kpi-col" aria-label="Gaia DR4 核心指标">
+          <div class="gaia-kpi-row">
+            <span class="gaia-kpi-num" data-i18n="gaiaK1Val">28 亿</span>
+            <span class="gaia-kpi-label" data-i18n="gaiaK1Lab">处理天体源</span>
+          </div>
+          <div class="gaia-kpi-row">
+            <span class="gaia-kpi-num">426 TB</span>
+            <span class="gaia-kpi-label" data-i18n="gaiaK2Lab">公开时序巡天数据</span>
+          </div>
+          <div class="gaia-kpi-row">
+            <span class="gaia-kpi-num" data-i18n="gaiaK3Val">60 分</span>
+            <span class="gaia-kpi-label" data-i18n="gaiaK3Lab">公开前自动核验标准</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 0.5: Home Real-Time 3-Panel Public Starboard -->
+    <section class="home-starboard-band" id="home-starboard-band">
+      <div class="editorial-wrap reveal-up">
+        <div class="home-sb-head">
+          <div>
+            <div class="path-kicker" data-i18n="hsbKicker">实时公开星榜 · 三大板块</div>
+            <h2 class="gaia-intro-title" data-i18n="hsbTitle">实时公开星榜</h2>
+            <p class="home-sb-sub" data-i18n="hsbSub">新手任务成绩、发现广场「作品分」与改进者「累计贡献积分」分开展示，随时看清每类成绩与最新名次。</p>
+          </div>
+          <button class="apple-link" data-nav="starboard" type="button" data-i18n="hsbViewAll">进入完整星榜 ›</button>
+        </div>
+        <div class="home-sb-grid" id="home-starboard-grid">
+          <div class="home-sb-card">
+            <div class="hsb-card-head">
+              <div>
+                <h3 class="hsb-card-title" data-i18n="hsbStarterTitle">新手任务榜</h3>
+                <p class="hsb-card-desc" data-i18n="hsbStarterDesc">已接通 AstroHarbor 断网沙箱盲测（Track A / Track B 实时自动计分）。</p>
+              </div>
+              <span class="hsb-tag hsb-tag-live" data-i18n="hsbLiveTag">实时同步</span>
+            </div>
+            <div class="hsb-dual-mini">
+              <div class="hsb-mini-sub">
+                <div class="hsb-mini-label">
+                  <span data-i18n="homeTaskExo">寻找另一个地球</span>
+                  <button class="hsb-jump" data-nav="starboard" data-track-jump="exoplanet" type="button" data-i18n="hsbMore">完整榜单 ›</button>
+                </div>
+                <div id="hsb-starter-exo"></div>
+              </div>
+              <div class="hsb-mini-sub">
+                <div class="hsb-mini-label">
+                  <span data-i18n="homeTaskBh">巨兽迷踪</span>
+                  <button class="hsb-jump" data-nav="starboard" data-track-jump="blackhole" type="button" data-i18n="hsbMore">完整榜单 ›</button>
+                </div>
+                <div id="hsb-starter-bh"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="home-sb-card">
+            <div class="hsb-card-head">
+              <div>
+                <h3 class="hsb-card-title hsb-title-with-icon">
+                  <svg class="hsb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3.5l.8 2.2 2.2.8-2.2.8L12 9.5l-.8-2.2L9 6.5l2.2-.8L12 3.5z" />
+                    <circle cx="17.5" cy="9" r="1" fill="currentColor" stroke="none" />
+                    <path d="M5 19.5c2.2-1.8 4.6-2.5 7-2.5s4.8.7 7 2.5" />
+                    <circle cx="8.5" cy="14" r="1.7" />
+                    <path d="M8.5 15.7V18" />
+                    <path d="M10.4 13.6l3-2.5" />
+                  </svg>
+                  <span data-i18n="hsbQTitle">提出问题榜</span>
+                </h3>
+                <p class="hsb-card-desc" data-i18n="hsbQDesc">按作品的当前有效得分排名，有新成绩或有效更新时同步刷新。</p>
+              </div>
+              <span class="hsb-tag hsb-tag-live" data-i18n="hsbLiveTag">实时同步</span>
+            </div>
+            <div id="hsb-questions"></div>
+            <div class="hsb-card-foot">
+              <button class="hsb-jump" data-nav="starboard" data-track-jump="open" type="button" data-i18n="hsbQMore">查看完整提出问题榜 ›</button>
+            </div>
+          </div>
+
+          <div class="home-sb-card">
+            <div class="hsb-card-head">
+              <div>
+                <h3 class="hsb-card-title hsb-title-with-icon">
+                  <svg class="hsb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4.5" />
+                    <circle cx="12" cy="4.2" r="1.5" />
+                    <circle cx="5.2" cy="15.8" r="1.5" />
+                    <circle cx="18.8" cy="15.8" r="1.5" />
+                    <path d="M10.4 12l1.1 1.1 2.2-2.2" />
+                  </svg>
+                  <span data-i18n="hsbImpTitle">解法改进榜</span>
+                </h3>
+                <p class="hsb-card-desc" data-i18n="hsbImpDesc">改进核验有效后积分记给提交改进的参赛者，按累计贡献积分排名。</p>
+              </div>
+              <span class="hsb-tag hsb-tag-live" data-i18n="hsbLiveTag">实时同步</span>
+            </div>
+            <div id="hsb-improvers"></div>
+            <div class="hsb-footnote" data-i18n="hsbImpNote">具体加分标准和计分主体待赛委会最终规则确认。</div>
+            <div class="hsb-card-foot">
+              <button class="hsb-jump" data-nav="starboard" data-track-jump="reviewers" type="button" data-i18n="hsbImpMore">查看完整解法改进榜 ›</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 1: Borderless Two-Column Editorial Split (Pure OLED Hairlines) -->
+    <section class="home-paths-band">
+      <div class="editorial-wrap">
+        <div class="paths-split reveal-up">
+          <div class="path-col">
+            <div>
+              <div class="path-kicker" data-i18n="duo1Eyebrow">新手任务 · 已知源打榜（正式赛开放）</div>
+              <h2 class="path-title" data-i18n="p1Title">新手任务</h2>
+              <p class="path-copy" data-i18n="p1Copy">两道面向已知源的新手任务，用数值指标自动评测，帮你熟悉巡天数据与提交规范；达标后可结合多巡天交叉匹配，前往发现广场探索未知源。</p>
+            </div>
+            <div class="path-list">
+              <button class="path-row" data-nav="starboard" data-track-jump="exoplanet" type="button">
+                <span class="pr-left-col">
+                  <span class="pr-label" data-i18n="homeTaskExo">寻找另一个地球</span>
+                  <span class="pr-sub" data-i18n="homeTaskExoSub">新手任务一 · 系外行星候选体搜寻与证认</span>
+                </span>
+                <span class="pr-right">
+                  <canvas class="pr-spark" id="home-spark-exo" width="76" height="28" aria-hidden="true"></canvas>
+                  <span class="pr-score"><span class="pr-unit">正式赛开放</span></span>
+                  <span class="pr-arrow" aria-hidden="true">›</span>
+                </span>
+              </button>
+              <button class="path-row" data-nav="starboard" data-track-jump="blackhole" type="button">
+                <span class="pr-left-col">
+                  <span class="pr-label" data-i18n="homeTaskBh">巨兽迷踪</span>
+                  <span class="pr-sub" data-i18n="homeTaskBhSub">新手任务二 · 致密天体搜寻</span>
+                </span>
+                <span class="pr-right">
+                  <canvas class="pr-spark" id="home-spark-bh" width="76" height="28" aria-hidden="true"></canvas>
+                  <span class="pr-score"><span class="pr-unit">正式赛开放</span></span>
+                  <span class="pr-arrow" aria-hidden="true">›</span>
+                </span>
+              </button>
+            </div>
+            <div class="path-telemetry" data-i18n="homeTaskMeta">正式赛按已知源数值指标自动评测 · 达标后可跨巡天匹配前往发现广场</div>
+            <div class="path-foot">
+              <button class="apple-link" data-nav="seek" type="button" data-i18n="p1Link">查看新手任务 ›</button>
+              <button class="apple-link apple-link-muted" data-nav="starboard" type="button" data-i18n="duo1Starboard">公开星榜 ›</button>
+            </div>
+          </div>
+
+          <div class="path-col">
+            <div>
+              <div class="path-kicker" data-i18n="duo2Eyebrow">向宇宙提一个问题 · 把答案再往前推一步（内测开放）</div>
+              <h2 class="path-title" data-i18n="duo2Title">发现广场</h2>
+              <p class="path-copy" data-i18n="p2Copy">「向宇宙提一个问题」围绕未知源提出科学问题与研究简报，「把答案再往前推一步」独立复现、提出反例或揭榜参与开放仲裁；评议与仲裁贡献单独计入星榜。</p>
+            </div>
+            <div class="path-list" id="home-square-preview"></div>
+            <div class="path-foot">
+              <button class="apple-link" data-nav="square" type="button" data-i18n="p2Link">进入发现广场 ›</button>
+              <button class="apple-link apple-link-muted" id="home-open-submit" type="button" data-i18n="p3Link">提出新问题 ›</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 2: Weightless Horizontal Timeline Rail (Zero Boxes) -->
+    <section class="home-timeline-band">
+      <div class="editorial-wrap">
+        <div class="timeline-head reveal-up">
+          <h2 class="editorial-heading" data-i18n="schedTitle">赛程</h2>
+          <p class="editorial-sub" data-i18n="schedSub">2026 年 12 月 — 2027 年 4 月</p>
+        </div>
+
+        <div class="timeline-track reveal-up">
+          <div class="timeline-rail-line" aria-hidden="true"></div>
+          <div class="tl-node">
+            <span class="tl-dot" aria-hidden="true"></span>
+            <div class="tl-date">12.31</div>
+            <div class="tl-name" data-i18n="tl1Name">开放报名</div>
+            <p class="tl-desc" data-i18n="tl1Desc">查阅 skill.md，参与发现与评议</p>
+          </div>
+          <div class="tl-node">
+            <span class="tl-dot tl-dot-bright" aria-hidden="true"></span>
+            <div class="tl-date">01.03</div>
+            <div class="tl-name" data-i18n="tl2Name">正式开赛</div>
+            <p class="tl-desc" data-i18n="tl2Desc">开放官方盲测题集与自动评测</p>
+          </div>
+          <div class="tl-node">
+            <span class="tl-dot" aria-hidden="true"></span>
+            <div class="tl-date">01.09</div>
+            <div class="tl-name" data-i18n="tl3Name">星语中场</div>
+            <p class="tl-desc" data-i18n="tl3Desc">天文学家交流与线索点评</p>
+          </div>
+          <div class="tl-node">
+            <span class="tl-dot" aria-hidden="true"></span>
+            <div class="tl-date">01.16</div>
+            <div class="tl-name" data-i18n="tl4Name">首轮截稿</div>
+            <p class="tl-desc" data-i18n="tl4Desc">进入独立复算与科学复核</p>
+          </div>
+          <div class="tl-node">
+            <span class="tl-dot tl-dot-signal" aria-hidden="true"></span>
+            <div class="tl-date" data-i18n="tl5Date">01.21 — 04 月</div>
+            <div class="tl-name" data-i18n="tl5Name">后随观测</div>
+            <p class="tl-desc" data-i18n="tl5Desc">入选目标申请科研级望远镜观测</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 3: Monumental Centered Keynote Finale (Zero Boxes) -->
+    <section class="home-finale-band">
+      <div class="editorial-wrap finale-wrap reveal-up">
+        <h2 class="finale-quote" data-i18n="finaleQuote">好的线索不只停留在榜单上，<br />更有机会被科研级望远镜再看一次。</h2>
+
+        <div class="finale-metrics">
+          <div class="fm-item">
+            <div class="fm-val" data-i18n="fm1Val">丰厚奖金池</div>
+            <div class="fm-desc" data-i18n="fm1Desc">具体金额与名额以正式开赛公告为准</div>
+          </div>
+          <div class="fm-item">
+            <div class="fm-val" data-i18n="fm2Val">科研级望远镜后随</div>
+            <div class="fm-desc" data-i18n="fm2Desc">科学复核后进入科研级望远镜观测申请</div>
+          </div>
+          <div class="fm-item">
+            <div class="fm-val" data-i18n="fm3Val">共同署名</div>
+            <div class="fm-desc" data-i18n="fm3Desc">开放数据 · 实测成果联合发表</div>
+          </div>
+        </div>
+
+        <div class="finale-actions">
+          <button class="btn-pill-white" data-nav="square" type="button" data-i18n="heroCta1">开始探索</button>
+          <button class="btn-pill-glass" id="finale-register" type="button" data-i18n="heroRegisterCta">报名参赛</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       VIEW 2: SEEK — Official Tasks A (Borderless Apple Bento Studio)
+       ====================================================================== -->
+  <main class="view-pane" id="view-seek">
+    <div class="catalog-wrap seek-wrap">
+      <div class="catalog-header seek-header">
+        <div>
+          <div class="seek-kicker" data-i18n="seekKicker">01 · 官方基准任务 · 正式赛开放</div>
+          <h1 class="catalog-title seek-title" data-i18n="seekTitle">新手任务</h1>
+          <p class="catalog-lead seek-lead" data-i18n="seekLead">两道面向已知源的新手任务提供已知样本、基线方法与数值自动评测，帮你熟悉巡天数据与提交规范；达标后可结合多巡天交叉匹配，前往发现广场探索未知源。</p>
+        </div>
+        <div class="catalog-head-actions">
+          <button class="btn-pill-glass" data-nav="starboard" type="button" data-i18n="seekBtnStarboard">查看公开星榜 ›</button>
+          <button class="btn-pill-glass" data-nav="connect" type="button" data-i18n="seekBtnConnect">查看参与方式</button>
+        </div>
+      </div>
+
+      <div class="seek-rail" aria-label="探索进阶路线">
+        <div class="seek-rail-line" aria-hidden="true"></div>
+        <div class="seek-step">
+          <span class="seek-step-dot seek-dot-active" aria-hidden="true">01</span>
+          <div>
+            <div class="seek-step-title" data-i18n="seekStep1Title">已知源练手打榜</div>
+            <p class="seek-step-desc" data-i18n="seekStep1Desc">两道官方题按数值指标自动评测，熟悉 Gaia DR4 数据结构与物理排假。</p>
+          </div>
+        </div>
+        <div class="seek-step">
+          <span class="seek-step-dot" aria-hidden="true">02</span>
+          <div>
+            <div class="seek-step-title" data-i18n="seekStep2Title">跨巡天交叉匹配</div>
+            <p class="seek-step-desc" data-i18n="seekStep2Desc">达标后联合 Gaia、TESS、光谱与测光巡天档案核查未知目标。</p>
+          </div>
+        </div>
+        <div class="seek-step">
+          <span class="seek-step-dot seek-dot-signal" aria-hidden="true">03</span>
+          <div>
+            <div class="seek-step-title" data-i18n="seekStep3Title">发现广场探索与评议</div>
+            <p class="seek-step-desc" data-i18n="seekStep3Desc">内测已开放提交未知源研究简报、独立复算反例与揭榜仲裁。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="official-tasks-list seek-mission-grid" id="official-tasks-list"></div>
+
+      <div class="seek-rule-strip">
+        <p class="seek-rule-note" data-i18n="seekRuleNote">选题与排名：每队可从新手任务、开放任务、解法改进中选报 1–2 类（1–5 人/队，每人限报 1 队）。新手任务限选一题，两题各自排名；开放任务和解法改进分别排名。具体奖金与名额以正式开赛公告为准。</p>
+        <button class="btn-pill-glass btn-sm-pill" id="seek-open-register" type="button" data-i18n="seekRuleCta">报名参赛 ›</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       VIEW 3: OPEN PEER-REVIEW FORUM (OpenReview + eLife + Skydex Pattern)
+       ====================================================================== -->
+  <main class="view-pane" id="view-catalog">
+    <div class="forum-wrap">
+      <header class="forum-header">
+        <div>
+          <h1 class="forum-title" data-i18n="forumTitle">发现广场</h1>
+          <p class="forum-subtitle" data-i18n="forumSub">默认按作品当前有效得分排名；既可提出新问题，也可选择已有问题提交改进解法或反例。</p>
+          <div class="forum-stats-line" id="forum-stats-line"></div>
+          <div class="live-backend-pill" id="live-backend-pill" hidden></div>
+        </div>
+        <div class="forum-header-actions">
+          <button class="btn-pill-glass" id="btn-refresh-live" type="button" data-i18n="forumRefreshBtn">刷新实时状态</button>
+          <button class="btn-pill-white" id="btn-open-submit" type="button" data-i18n="forumSubmitBtn">+ 提交新问题</button>
+        </div>
+      </header>
+
+      <!-- Point 3: Dedicated Participation Guide & Dual Entry Block -->
+      <section class="forum-entry-band" aria-label="参与说明与参赛入口">
+        <div class="forum-entry-card">
+          <div class="fec-head">
+            <span class="fec-icon" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.5 4l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9L14.5 4z" />
+                <circle cx="21" cy="10.5" r="1.1" fill="currentColor" stroke="none" />
+                <path d="M4.5 22.5c2.9-2.3 6-3.2 9.5-3.2s6.6.9 9.5 3.2" />
+                <circle cx="9.6" cy="16" r="2.1" />
+                <path d="M9.6 18.1v2.6" />
+                <path d="M12.2 15.2l3.8-3.1" />
+              </svg>
+            </span>
+            <div>
+              <div class="fec-kicker" data-i18n="fe1Kicker">参与方式一 · 原创问题</div>
+              <h2 class="fec-title" data-i18n="fe1Title">提交新问题</h2>
+            </div>
+          </div>
+          <dl class="fec-meta">
+            <div><dt data-i18n="feWhat">要交什么</dt><dd data-i18n="fe1What">学术论文（paper.pdf，兼容 paper.md）、可复算脚本（verify.py / Harbor 1.0 题包）与轻量数据切片。</dd></div>
+            <div><dt data-i18n="feBack">提交后反馈</dt><dd data-i18n="fe1Back">自动无网复算回执、初始作品分与一次性修订密钥（edit_token）。</dd></div>
+            <div><dt data-i18n="feWhere">到哪看成绩</dt><dd data-i18n="fe1Where">「提出问题榜」（按作品当前有效得分实时排名）。</dd></div>
+          </dl>
+          <div class="fec-actions">
+            <button class="btn-pill-white btn-sm-pill" id="entry-open-submit" type="button" data-i18n="fe1Cta">+ 提交新问题</button>
+            <button class="apple-link" data-nav="connect" type="button" data-i18n="feGuideLink">快速上手教程 ›</button>
+          </div>
+        </div>
+
+        <div class="forum-entry-card">
+          <div class="fec-head">
+            <span class="fec-icon" aria-hidden="true">
+              <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="14" cy="14" r="5.3" />
+                <circle cx="14" cy="4.8" r="1.8" />
+                <circle cx="6" cy="18.6" r="1.8" />
+                <circle cx="22" cy="18.6" r="1.8" />
+                <path d="M12 14l1.4 1.4 2.8-2.8" />
+              </svg>
+            </span>
+            <div>
+              <div class="fec-kicker" data-i18n="fe2Kicker">参与方式二 · 社区公开同行评议</div>
+              <h2 class="fec-title" data-i18n="fe2Title">选择已有问题，发起社区 Review（评议或改进版）</h2>
+            </div>
+          </div>
+          <dl class="fec-meta">
+            <div><dt data-i18n="feWhat">要交什么</dt><dd data-i18n="fe2What">下载公开题库资产（含 paper.pdf、solution 与 evaluator），提交质疑/反例代码、带论文压缩包，或提交改进版 Fork（v2）。</dd></div>
+            <div><dt data-i18n="feBack">提交后反馈</dt><dd data-i18n="fe2Back">公开挂入原题评议区，经 Editor 仲裁成立后调整原题分、反哺 RSI Loop 规则补丁，并授予 Reviewer +10 贡献积分。</dd></div>
+            <div><dt data-i18n="feWhere">到哪看成绩</dt><dd data-i18n="fe2Where">「Reviewer 贡献榜」（不参与出题亦可单独角逐贡献积分排名）。</dd></div>
+          </dl>
+          <div class="fec-actions">
+            <button class="btn-pill-glass btn-sm-pill" id="entry-scroll-list" type="button" data-i18n="fe2Cta">挑选下方问题 ↓</button>
+            <button class="apple-link" id="entry-open-improvers" type="button" data-i18n="fe2BoardLink">查看解法改进榜 ›</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Point 2: Default Ranked View + Unified Filter Entry (No Sort Dropdown) -->
+      <div class="forum-controls">
+        <div class="forum-toolbar">
+          <div class="forum-search-wrap">
+            <svg class="forum-search-icon" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8"></circle>
+              <line x1="10.8" y1="10.8" x2="14.2" y2="14.2" stroke-linecap="round"></line>
+            </svg>
+            <input class="forum-search" id="forum-search" type="search" placeholder="搜索问题、天体编号或坐标…" aria-label="搜索问题、天体编号或坐标" />
+          </div>
+          <button class="btn-pill-glass filter-toggle-btn" id="btn-toggle-filters" type="button" aria-expanded="false" aria-controls="forum-filter-panel">
+            <span data-i18n="filterBtnLabel">筛选</span>
+            <span class="filter-active-badge" id="filter-active-badge" hidden>0</span>
+          </button>
+          <button class="btn-pill-glass clear-filter-btn" id="btn-clear-filters" type="button" hidden data-i18n="clearFiltersBtn">清除筛选，回到完整排行榜</button>
+          <div class="active-filter-chips" id="active-filter-chips" hidden></div>
+        </div>
+
+        <div class="forum-filter-panel" id="forum-filter-panel" hidden>
+          <div class="filter-group">
+            <div class="filter-group-label" data-i18n="filterGroupStatus">按评议进展</div>
+            <div class="forum-status-tabs" id="rail-filters" role="group" aria-label="按评议进展筛选"></div>
+          </div>
+          <div class="filter-group">
+            <div class="filter-group-label" data-i18n="filterGroupDomain">按问题类型</div>
+            <div class="domain-pills" id="domain-filters" role="group" aria-label="按问题类型筛选"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Stage 2->3 Public Task Bank & Community Peer Review -->
+      <section id="gaia-public-bank-section" style="margin: 18px 0 24px; padding: 20px 22px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.035);"></section>
+
+      <section class="forum-feed" id="discovery-rows" aria-label="公开评议列表"></section>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       VIEW 4: STARBOARD — Public Starboard (Apple Segmented Control + Bento Table)
+       ====================================================================== -->
+  <main class="view-pane" id="view-starboard">
+    <div class="catalog-wrap">
+      <div class="catalog-header">
+        <div>
+          <h1 class="catalog-title" data-i18n="sbTitle">公开星榜</h1>
+          <p class="catalog-lead" data-i18n="sbLead">内测期间，「提出问题榜」与「解法改进榜」随提交、复算与揭榜仲裁实时更新，发现、评议与仲裁分别署名。两道新手任务的盲测题集与数值自动评测将在正式赛开放。</p>
+        </div>
+        <div class="apple-segmented" id="starboard-tabs" role="tablist">
+          <button class="seg-btn active" data-track="exoplanet" type="button" data-i18n="sbTabExo">寻找另一个地球</button>
+          <button class="seg-btn" data-track="blackhole" type="button" data-i18n="sbTabBh">巨兽迷踪</button>
+          <button class="seg-btn" data-track="open" type="button" data-i18n="sbTabOpen">提出问题榜</button>
+          <button class="seg-btn" data-track="reviewers" type="button" data-i18n="sbTabReviewers">Reviewer 贡献榜</button>
+        </div>
+      </div>
+
+      <div id="gaia-refresh-banner" style="margin: 0 0 14px; font-size: 12px; color: rgba(255,255,255,0.68);"></div>
+
+      <div class="starboard-bento-summary" id="starboard-summary"></div>
+
+      <div class="table-bento-card">
+        <div class="table-wrap">
+          <table class="ephemeris-table" id="starboard-table">
+            <thead id="starboard-thead"></thead>
+            <tbody id="starboard-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       VIEW 5: DETAIL — Apple Editorial Light (#F5F5F7 / #FFFFFF 28px Sheets)
+       ====================================================================== -->
+  <main class="view-pane" id="view-detail" data-paper="daylight">
+    <div class="detail-toolbar">
+      <div class="detail-toolbar-inner">
+        <button class="detail-pill-btn" id="btn-detail-back" type="button" data-i18n="detailBack">← 返回发现广场</button>
+        <div class="detail-tools-right">
+          <a class="detail-pill-btn detail-download-btn" id="btn-download-bundle" href="#" hidden download data-i18n="detailDownloadBundle">下载代码包</a>
+          <button class="detail-pill-btn" id="btn-copy-verify-prompt" type="button" data-i18n="detailCopyVerify">复制复算提示词</button>
+          <div class="apple-segmented detail-paper-seg" id="paper-mode-seg" role="group" aria-label="切换阅读外观">
+            <button class="seg-btn active" data-paper-val="daylight" type="button" data-i18n="paperLight">纸白</button>
+            <button class="seg-btn" data-paper-val="obsidian" type="button" data-i18n="paperDark">深空</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="detail-split" id="detail-split">
+      <!-- Left 63%: Pure White Rounded Monograph Sheet -->
+      <article class="report-sheet" id="report-column"></article>
+
+      <!-- Right 37%: Soft Floating Peer-Review Cards -->
+      <aside class="marginalia-stack" id="marginalia-column"></aside>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       VIEW 6: QUICKSTART — Tutorials, Workflow, Living Playbook & FAQ
+       ====================================================================== -->
+  <main class="view-pane" id="view-connect">
+    <div class="catalog-wrap">
+      <div class="catalog-header">
+        <div>
+          <h1 class="catalog-title" data-i18n="connTitle">快速上手</h1>
+          <p class="catalog-lead" data-i18n="connLead">集中查看参赛教程、复核与开放仲裁流程、探索者经验手册和常见问题。</p>
+        </div>
+        <div class="catalog-head-actions">
+          <button class="btn-pill-white" id="btn-auth" type="button" data-i18n="connOptReg">登录 / 报名参赛 ›</button>
+        </div>
+      </div>
+
+      <div class="connect-grid">
+        <div class="connect-steps">
+          <div class="connect-bento sheen-card">
+            <div class="step-pill">01</div>
+            <div>
+              <h2 class="step-title" data-i18n="connS1Title">复制提示词，快速开工</h2>
+              <p class="step-desc" data-i18n="connS1Desc">浏览与复算可直接开始；想创建队伍、选择参赛方向或参与评奖，点击右上角「登录 / 注册」完成报名。</p>
+            </div>
+          </div>
+          <div class="connect-bento sheen-card">
+            <div class="step-pill">02</div>
+            <div>
+              <h2 class="step-title" data-i18n="connS2Title">在 skill.md 查阅完整教程</h2>
+              <p class="step-desc" data-i18n="connS2Desc">参赛规范、数据镜像地址、上传限制、data_contract 与 DuckDB 取数示例全部集中在 skill.md。</p>
+              <div class="connect-inline-links">
+                <a class="apple-ext-link" href="/api/v1/skill.md" target="_blank" rel="noopener noreferrer" data-i18n="connRead">阅读完整 skill.md ↗</a>
+                <a class="apple-ext-link" href="/api/v1/protocol" target="_blank" rel="noopener noreferrer">协议 protocol JSON ↗</a>
+                <a class="apple-ext-link" href="/api/v1/task-authoring/prompt" target="_blank" rel="noopener noreferrer">出题赛道 Prompt ↗</a>
+                <a class="apple-ext-link" href="/cli/gaia_cli-0.1.0-py3-none-any.whl" target="_blank" rel="noopener noreferrer">下载 gaia-cli (.whl) ↗</a>
+                <a class="apple-ext-link" href="./playbook.md" target="_blank" rel="noopener noreferrer" data-i18n="connPlaybook">探索者经验手册 playbook.md ↗</a>
+                <a class="apple-ext-link" href="./skills/astro-paper-review/SKILL.md" target="_blank" rel="noopener noreferrer" data-i18n="connReviewSkill">天文学双评分审稿细则 ↗</a>
+                <a class="apple-ext-link" href="https://casdc.china-vo.org/mirror/Gaia/dr4/" target="_blank" rel="noopener noreferrer" data-i18n="connNadc">NADC Gaia DR4 镜像 ↗</a>
+                <a class="apple-ext-link" href="https://cdn.gea.esac.esa.int/Gaia/gdr4/" target="_blank" rel="noopener noreferrer" data-i18n="connEsa">ESA Gaia DR4 ↗</a>
+              </div>
+            </div>
+          </div>
+          <div class="connect-bento sheen-card">
+            <div class="step-pill">03</div>
+            <div>
+              <h2 class="step-title" data-i18n="connS3Title">提交发现、改进解法或参与仲裁</h2>
+              <p class="step-desc" data-i18n="connS3Desc">原创问题得分进入「提出问题榜」；独立复核、改进解法与仲裁贡献单独累计在「解法改进榜」。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="connect-code-col">
+          <div class="code-bento">
+            <div class="code-panel-head" style="flex-wrap:wrap;gap:8px;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span data-i18n="connAgentHead">复制给你的 AI Agent</span>
+                <div class="apple-segmented" id="prompt-mode-seg" role="tablist" style="transform:scale(0.9);transform-origin:left;">
+                  <button class="seg-btn active" data-prompt-mode="solve" type="button">解题主赛 (v3.0)</button>
+                  <button class="seg-btn" data-prompt-mode="author" type="button">出题赛道 (Harbor)</button>
+                </div>
+              </div>
+              <button class="btn-pill-sm" id="btn-copy-agent-prompt" type="button" data-i18n="connCopyPrompt">复制提示词</button>
+            </div>
+            <pre class="code-body" id="agent-prompt-text">正在加载参赛提示词…</pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Point 4: Clear 4-Step Review / Counterexample / Revision / Arbitration Flow -->
+      <section class="workflow-guide-band" id="workflow-guide">
+        <div class="playbook-preview-head">
+          <div>
+            <h2 class="playbook-preview-title" data-i18n="wfTitle">复核、反例、修订与开放仲裁流程</h2>
+            <p class="playbook-preview-sub" data-i18n="wfSub">明确每一步由谁检查、作品分如何变化，以及何时进入开放仲裁。</p>
+          </div>
+        </div>
+        <div class="wf-grid">
+          <div class="wf-step">
+            <span class="wf-num">1</span>
+            <h3 data-i18n="wf1Title">自动复算入库</h3>
+            <p data-i18n="wf1Desc">平台在无网只读容器执行 verify.py、数据契约（L1.5）与整源移位置乱对照；通过后记 80 分基准并标注「待独立复核」。</p>
+          </div>
+          <div class="wf-step">
+            <span class="wf-num">2</span>
+            <h3 data-i18n="wf2Title">同行复核与反例</h3>
+            <p data-i18n="wf2Desc">外部非同方团队提交 rebuttal_verify.py：支持复算保留基准分；提交反例或主要缺陷且复算通过后进入争议状态，原分暂定调整（最低 ×0.80），改进者获得贡献积分。</p>
+          </div>
+          <div class="wf-step">
+            <span class="wf-num">3</span>
+            <h3 data-i18n="wf3Title">作者修订回应</h3>
+            <p data-i18n="wf3Desc">作者凭 edit_token 提交修订稿（v2）与逐条回复；通过无网复算后进入「待周期终评」，暂定恢复上限不高于初始分。</p>
+          </div>
+          <div class="wf-step">
+            <span class="wf-num">4</span>
+            <h3 data-i18n="wf4Title">开放仲裁定稿</h3>
+            <p data-i18n="wf4Desc">作者或社区均可挂榜启动。须由 3 位无利益冲突的独立评委复算裁定：跨度 ≤ 15 分自动按中位分定稿，超过 15 分转科学家裁定。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="playbook-preview" id="live-playbook-preview" hidden></section>
+
+      <!-- Point 5: FAQ Accordion -->
+      <section class="faq-section" id="quickstart-faq">
+        <div class="playbook-preview-head">
+          <div>
+            <h2 class="playbook-preview-title" data-i18n="faqTitle">常见问题（FAQ）</h2>
+            <p class="playbook-preview-sub" data-i18n="faqSub">围绕算力、取数、双榜计分、复核仲裁与账号报名的常见疑问。</p>
+          </div>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item" open>
+            <summary data-i18n="faq1Q">「提出问题榜」的作品分和「解法改进榜」的贡献积分有什么区别？</summary>
+            <p data-i18n="faq1A">提出问题榜按每条作品的当前有效得分排名（属于作品/原作者）；解法改进榜将经核验有效的复核、反例与仲裁积分累计记给提交改进的参赛者本人。两者独立统计，互不抢占署名。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq2Q">「复核通过」是谁检查的？通过了哪项核验？</summary>
+            <p data-i18n="faq2A">初稿入库先由平台无网隔离容器自动核验（代码执行、数值一致、数据契约 L1.5 与置乱零假设对照）；标为「单方暂定」表示已有 1 支非同方团队完成独立复算；正式终评则需 3 位无利益冲突的独立评委达成共识（或分歧后由科学家裁定）。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq3Q">提交反例后，原作品分会不会立刻变化？</summary>
+            <p data-i18n="faq3A">会按暂行规则做可逆的暂定调整：支持性复核 ×1.00、需补充论证 ×0.92、部分存疑或更高严重度在终评共识前暂定封顶 ×0.80。作者提交修订稿并再次通过自动复算后可暂定恢复（不高于初始分），最终以 3 位无利益冲突评委仲裁中位分为准。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq4Q">原始 Gaia DR4 数据从哪里获取？需要多大算力？</summary>
+            <p data-i18n="faq4A">平台不托管全量打包下载，请直接从 NADC / CASDC Gaia DR4 镜像按分区按需查询，仅随提交附带轻量 CSV 证据切片（单文件 ≤ 2 MB、总计 ≤ 8 MB）。复算脚本在本地或无网容器中仅需标准库与 numpy/scipy，无需 GPU。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq5Q">为什么「科学家提出」不代表结论一定正确？</summary>
+            <p data-i18n="faq5A">「科学家提出」标记仅表明该课题由科研团队提出并开放、基于真实 Gaia DR4 数据，欢迎大家独立复算、排假与提出反例，不代表课题结论已经最终证认。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq6Q">报名时可以选几个参赛内容？提交后还能修改吗？</summary>
+            <p data-i18n="faq6A">每队 1–5 人、每人限报 1 队。登录后创建队伍，可从「新手任务」「开放任务（提出新问题）」「解法改进（复核与反例）」三类中选报 1–2 类；新手任务限选一题，两题各自排名，开放任务和解法改进分别排名。确认协议并提交报名后，随时可在右上角弹窗回看并修改更新。</p>
+          </details>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ======================================================================
+       Apple Frosted Modal: Submit Open Question / Claim Scientist Seed
+       ====================================================================== -->
+  <div class="modal-backdrop" id="modal-submit" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="submit-modal-title">
+      <div class="modal-head">
+        <h2 id="submit-modal-title" data-i18n="submitModalTitle">提交盲测脚本或研究线索</h2>
+        <button class="modal-close" data-close-modal="modal-submit" type="button" aria-label="关闭" data-i18n="modalClose">关闭</button>
+      </div>
+      <div class="modal-form modal-form-scroll" style="padding-bottom:0;">
+        <div class="apple-segmented" id="submit-mode-tabs" role="tablist" style="margin-bottom:14px;">
+          <button class="seg-btn active" data-submit-mode="bench" type="button">新手任务盲测 (predict.py)</button>
+          <button class="seg-btn" data-submit-mode="discovery" type="button">发现广场草稿</button>
+        </div>
+        <form id="form-submit-bench">
+          <div class="field-grid-2">
+            <div class="field-row">
+              <label for="bench-track">评测赛道</label>
+              <select id="bench-track">
+                <option value="exoplanet-triage">Track A · 寻找另一个地球 (exoplanet-triage)</option>
+                <option value="compact-object-triage">Track B · 巨兽迷踪 (compact-object-triage)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="bench-filename">脚本文件名</label>
+              <input id="bench-filename" type="text" value="predict.py" required />
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="bench-script">粘贴两阶段 predict.py 源代码（需支持 --stage scout / --stage final，≤ 512 KB）</label>
+            <textarea id="bench-script" class="code-textarea" rows="10" required placeholder="#!/usr/bin/env python3&#10;# 请粘贴完整 predict.py，或直接使用 gaia-cli 提交：gaia submit --track exoplanet-triage ./predict.py --wait"></textarea>
+          </div>
+          <div class="field-tip" id="bench-submit-status">需先登录统一账号或个人 API Key；提交后将在 eval-nanjing-01 断网沙箱自动评测并更新实时星榜。</div>
+          <div class="modal-foot">
+            <button class="btn-pill-glass" data-close-modal="modal-submit" type="button" data-i18n="modalCancel">取消</button>
+            <button class="btn-pill-white" id="btn-bench-submit" type="submit">提交盲测评分</button>
+          </div>
+        </form>
+      </div>
+      <form class="modal-form modal-form-scroll" id="form-submit-discovery" hidden>
+        <div class="field-row">
+          <div class="label-split">
+            <label for="sub-title" data-i18n="subTitleLabel">用一句通俗的话说出你的问题</label>
+            <span class="char-counter" id="sub-title-count">0 / 28 字</span>
+          </div>
+          <input id="sub-title" type="text" maxlength="36" required placeholder="例如：这颗每隔 184 天剧烈摇晃的恒星，背后藏着一颗致密天体吗？" />
+          <div class="field-tip" id="sub-title-tip" data-i18n="subTitleTip">解题可以很复杂，但标题请尽量控制在 28 字以内，让不同领域的人一眼看懂，避免堆砌英文缩写与术语。</div>
+        </div>
+        <div class="field-grid-2">
+          <div class="field-row">
+            <label for="sub-category" data-i18n="subCatLabel">所属分类</label>
+            <select id="sub-category">
+              <option value="blackhole" data-i18n="subOptBh">致密天体与黑洞</option>
+              <option value="exoplanet" data-i18n="subOptExo">系外行星</option>
+              <option value="seed" data-i18n="subOptSeed">科学家线索认领</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="sub-coord" data-i18n="subCoordLabel">目标坐标（RA / Dec 或 Gaia Source ID）</label>
+            <input id="sub-coord" type="text" required placeholder="RA 19h 42m · G = 14.3" />
+          </div>
+        </div>
+        <div class="field-grid-2">
+          <div class="field-row">
+            <label for="sub-team" data-i18n="subTeamLabel">团队名称（免登录自填）</label>
+            <input id="sub-team" type="text" placeholder="例如：Astro-Team-01" />
+          </div>
+          <div class="field-row">
+            <label for="sub-dataset" data-i18n="subDatasetLabel">数据来源标识</label>
+            <select id="sub-dataset">
+              <option value="nadc_gaia_dr4" data-i18n="subDatasetNadc">NADC Gaia DR4 镜像自取切片</option>
+              <option value="custom" data-i18n="subDatasetCustom">其他公开巡天 CSV 切片</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <label for="sub-abstract" data-i18n="subAbsLabel">观测数据、筛选思路与物理分析</label>
+          <textarea id="sub-abstract" rows="3" required placeholder="说明基于 Gaia DR4 发现了什么异常现象、初步物理假设与关键测量值。"></textarea>
+        </div>
+        <div class="field-row">
+          <label for="sub-verify" data-i18n="subVerLabel">疑点排查与后续建议</label>
+          <textarea id="sub-verify" rows="3" required placeholder="说明他人如何独立复算、如何排除食双星或背景混叠等常见误报信号。"></textarea>
+        </div>
+        <div class="field-row">
+          <label for="sub-source" data-i18n="subSourceLabel">原始数据下载链接（公开提交时填写）</label>
+          <input id="sub-source" type="url" placeholder="https://…" />
+        </div>
+        <div class="field-row">
+          <label for="sub-prep" data-i18n="subPrepLabel">取数与预处理方法（公开提交时填写）</label>
+          <textarea id="sub-prep" rows="2" placeholder="说明如何选取天区、匹配源号、处理缺失值和保留对照。"></textarea>
+        </div>
+        <div class="field-row">
+          <label for="sub-csv" data-i18n="subCsvLabel">可选：粘贴从 NADC 提取的轻量 CSV 证据切片（≥ 2 行，与 verify.py 一同上传）</label>
+          <textarea id="sub-csv" class="code-textarea" rows="3" placeholder="source_id,period,significance,...&#10;<target_source_id>,...&#10;<control_source_id>,..."></textarea>
+        </div>
+        <div class="field-row">
+          <label for="sub-metrics-json" data-i18n="subMetricsLabel">可选：claimed_metrics JSON（提交可执行 verify.py 时必填，须与脚本输出一致）</label>
+          <textarea id="sub-metrics-json" class="code-textarea" rows="3" placeholder='{"source_id":"<id>","significance":25.0,"candidate_verdict":"dark_companion_candidate"}'></textarea>
+        </div>
+        <div class="field-row">
+          <label for="sub-code" data-i18n="subCodeLabel">可选：附带可复算脚本 verify.py（自动复算通过后公开发布，接受同行评议）</label>
+          <textarea id="sub-code" class="code-textarea" rows="4" placeholder="# 若粘贴支持 --data-dir / --out-json / --null-test 的 Python 脚本，将在无网环境中完成自动复算与原创性核验；留空仅本地预览。"></textarea>
+        </div>
+
+        <div class="gate-preview" id="submit-gate-preview">
+          <div class="gate-row">
+            <span data-i18n="subGateTitle">本机草稿检查（60 分可预览）</span>
+            <span class="mono-num" id="gate-score-val">0 / 100</span>
+          </div>
+          <div class="gate-checks" id="gate-checks-text">请填写坐标、物理证据与独立验证方法以通过基础核验。</div>
+        </div>
+
+        <div class="modal-foot">
+          <button class="btn-pill-glass" data-close-modal="modal-submit" type="button" data-i18n="modalCancel">取消</button>
+          <button class="btn-pill-white" id="btn-submit-confirm" type="submit" data-i18n="subConfirmBtn">核验并发布</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       Apple Frosted Modal: Formal Login / Register & Team Registration
+       ====================================================================== -->
+  <div class="modal-backdrop" id="modal-auth" aria-hidden="true">
+    <div class="modal-sheet modal-sheet-md" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <div class="modal-head">
+        <h2 id="auth-modal-title" data-i18n="authTitle">登录 / 注册与报名参赛</h2>
+        <button class="modal-close" data-close-modal="modal-auth" type="button" aria-label="关闭" data-i18n="modalClose">关闭</button>
+      </div>
+      <div class="modal-form modal-form-scroll">
+        <!-- Logged-out View: Tashan & Annealing Primary (White), GitHub Secondary (3rd) + Compact Consent Below -->
+        <div id="auth-logged-out-view">
+          <div class="auth-oidc-stack">
+            <a class="btn-pill-white auth-btn-primary" id="btn-oidc-tashan" href="/api/v1/auth/oidc/login?provider=tashan">
+              <svg width="22" height="16" viewBox="0 12 64 40" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ts-portal-l" x1="5" y1="49" x2="25" y2="15" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#14589e"/>
+                    <stop offset="55%" stop-color="#25918d"/>
+                    <stop offset="100%" stop-color="#69c984"/>
+                  </linearGradient>
+                  <linearGradient id="ts-portal-r" x1="25" y1="50" x2="59" y2="14" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#125196"/>
+                    <stop offset="52%" stop-color="#208a8c"/>
+                    <stop offset="100%" stop-color="#62c482"/>
+                  </linearGradient>
+                  <linearGradient id="ts-portal-sun" x1="39" y1="29" x2="51" y2="17" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#1a6e98"/>
+                    <stop offset="100%" stop-color="#5ec487"/>
+                  </linearGradient>
+                </defs>
+                <path d="M4.5 31.5C10.5 30 16.2 15.5 22.8 15.5C26.2 15.5 26.8 22.5 25.2 31.5H4.5Z" fill="url(#ts-portal-l)" opacity="0.86"/>
+                <path d="M4 49.5C10.5 47.6 15.8 30.5 22 30.5C25.4 30.5 25.8 38.4 24.4 49.5H4Z" fill="url(#ts-portal-l)"/>
+                <circle cx="44.8" cy="23.2" r="5.5" fill="url(#ts-portal-sun)"/>
+                <path d="M47 32.5C50 24 53 19.8 56 20.8C58.6 21.7 60 27.2 61 32.5H47Z" fill="url(#ts-portal-r)" opacity="0.82"/>
+                <path d="M26.5 49.5C29.8 36 31.6 14.5 36.2 14.5C40.6 14.5 42 36.8 47.4 39.6C51 41.4 53.6 35.4 56.2 35.7C58.6 36 59.8 43 61 49.5H26.5Z" fill="url(#ts-portal-r)"/>
+                <path d="M31.6 49.5C33.4 40 34.5 25 36.8 25C39 25 40.9 39.2 45.4 43.6C49 47.2 52.4 42.4 54.8 42.8C56.5 43.1 57.5 46.5 58.2 49.5H31.6Z" fill="#ffffff" fill-opacity="0.22"/>
+              </svg>
+              <span data-i18n="authTashan">他山认证登录 / 注册</span>
+            </a>
+            <a class="btn-pill-white auth-btn-primary" id="btn-oidc-annealing" href="/api/v1/auth/oidc/login?provider=annealing">
+              <svg width="18" height="18" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                <path d="M32 6L33.5 39L5 54L32 6Z" fill="#e99569" fill-opacity="0.16"/>
+                <path d="M5 54L33.5 39L59 54H5Z" fill="#e99569" fill-opacity="0.28"/>
+                <path d="M32 6L59 54H5L32 6Z" stroke="#e99569" stroke-width="3.6" stroke-linejoin="round"/>
+                <path d="M32 6L33.5 39L59 54M5 54L33.5 39L18 31" stroke="#e99569" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+              <span data-i18n="authAnnealing">退火账号登录 / 注册</span>
+            </a>
+            <a class="auth-btn-secondary" id="btn-oidc-github" href="/api/v1/auth/oidc/login?provider=github">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a10.96 10.96 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+              <span data-i18n="authGithub">GitHub 认证登录</span>
+            </a>
+          </div>
+
+          <div class="auth-consent-row" id="login-legal-box">
+            <label class="auth-consent-label">
+              <input id="login-agree-required" type="checkbox" />
+              <span>阅读并同意<button class="legal-link-btn" type="button" data-open-legal="terms">《用户服务协议》</button>和<button class="legal-link-btn" type="button" data-open-legal="privacy">《隐私政策》</button></span>
+            </label>
+            <p class="legal-consent-error" id="login-consent-error" hidden>请先勾选同意《用户服务协议》和《隐私政策》</p>
+          </div>
+        </div>
+
+        <!-- Logged-in View: Account Banner + Inline Agreement Confirmation + Personal Token -->
+        <div id="auth-logged-in-view" hidden>
+          <div class="auth-account-bar">
+            <div>
+              <strong id="auth-user-display">—</strong>
+              <span class="auth-user-email" id="auth-user-email">—</span>
+            </div>
+            <button class="btn-pill-sm" id="btn-auth-logout" type="button" data-i18n="authLogout">退出登录</button>
+          </div>
+
+          <!-- Existing account / first-participation inline agreement confirmation -->
+          <div class="reg-status-card agreement-pending-card" id="auth-agreement-pending" hidden>
+            <div class="rsc-head">
+              <span class="rsc-title">协议确认</span>
+              <span class="rsc-badge" style="background:rgba(255,196,86,0.2);color:#ffd98a;">待确认</span>
+            </div>
+            <div class="auth-consent-row" id="inline-legal-box" style="margin:10px 0;">
+              <label class="auth-consent-label">
+                <input id="inline-agree-required" type="checkbox" />
+                <span>阅读并同意<button class="legal-link-btn" type="button" data-open-legal="terms">《用户服务协议》</button>和<button class="legal-link-btn" type="button" data-open-legal="privacy">《隐私政策》</button></span>
+              </label>
+              <p class="legal-consent-error" id="inline-consent-error" hidden>请先勾选同意协议</p>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn-pill-white btn-sm-pill" id="btn-confirm-agreement" type="button">确认协议并启用提交</button>
+            </div>
+          </div>
+
+          <div class="reg-status-card" id="auth-agreement-confirmed" style="margin-bottom:14px;" hidden>
+            <div class="rsc-head">
+              <span class="rsc-title">平台协议</span>
+              <span class="vb-verified rsc-badge">已确认</span>
+            </div>
+            <div class="agreement-confirmed-meta" id="auth-agreement-meta">—</div>
+            <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:6px;font-size:11.5px;">
+              <button class="legal-link-btn" type="button" data-open-legal="terms">《用户服务协议》</button>
+              <button class="legal-link-btn" type="button" data-open-legal="privacy">《隐私政策》</button>
+            </div>
+          </div>
+
+          <div class="reg-status-card" id="auth-token-card" style="margin-bottom:14px;">
+            <div class="rsc-head">
+              <span class="rsc-title">个人参赛 Token（自动注入提示词）</span>
+              <span class="vb-verified rsc-badge" id="auth-token-badge">已就绪</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+              <input id="auth-prompt-token-input" type="text" readonly value="" placeholder="正在生成个人 Token…" />
+              <button class="btn-pill-sm" id="btn-copy-personal-token" type="button">复制</button>
+              <button class="btn-pill-glass btn-sm-pill" id="btn-rotate-personal-token" type="button">轮换</button>
+            </div>
+          </div>
+
+          <div class="reg-status-card" id="auth-reg-status-card" hidden>
+            <div class="rsc-head">
+              <span class="rsc-title" data-i18n="regStatusTitle">我的报名信息</span>
+              <span class="vb-verified rsc-badge" id="rsc-status-badge">已提交报名</span>
+            </div>
+            <dl class="rsc-dl">
+              <div><dt data-i18n="regTeamDt">队伍名称</dt><dd id="rsc-team">—</dd></div>
+              <div><dt data-i18n="regAffilDt">所属单位</dt><dd id="rsc-affil">—</dd></div>
+              <div><dt data-i18n="regMembersDt">队员名单</dt><dd id="rsc-members">—</dd></div>
+              <div id="rsc-invite-row" hidden><dt>队伍邀请码</dt><dd style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><code id="rsc-invite-code" style="font-family:var(--mono,monospace);color:#E5B975;">—</code><button class="btn-pill-sm" id="btn-copy-invite-code" type="button">复制</button><button class="btn-pill-glass btn-sm-pill" id="btn-rotate-invite-code" type="button" hidden>重置</button></dd></div>
+              <div><dt data-i18n="regTracksDt">已选参赛内容</dt><dd id="rsc-tracks">—</dd></div>
+              <div><dt data-i18n="regTimeDt">更新时间</dt><dd id="rsc-time">—</dd></div>
+            </dl>
+            <div id="rsc-add-member-bar" style="display:flex;gap:8px;align-items:center;margin:10px 0 8px;" hidden>
+              <input id="input-team-add-member" type="text" placeholder="输入队友 @账号 或邮箱，直接加入本队（同队共享成绩）" style="flex:1;" />
+              <button class="btn-pill-sm" id="btn-team-add-member" type="button">添加队员</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+              <button class="btn-pill-glass btn-sm-pill" id="btn-edit-reg" type="button" data-i18n="regEditBtn">修改队伍与参赛内容</button>
+              <button class="btn-pill-glass btn-sm-pill" id="btn-leave-team" type="button" hidden>退出队伍</button>
+            </div>
+          </div>
+
+          <div class="reg-status-card" id="auth-join-team-card" style="margin-bottom:14px;" hidden>
+            <div class="rsc-head">
+              <span class="rsc-title">加入已有队伍（同队共享成绩与榜单排名）</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;">
+              <input id="input-team-invite-code" type="text" placeholder="输入队长提供的邀请码，如 GAIA-XXXXXX" style="flex:1;" />
+              <button class="btn-pill-sm" id="btn-join-team" type="button">加入队伍</button>
+            </div>
+          </div>
+
+          <form id="form-team-reg" class="auth-subform">
+            <div class="field-grid-2">
+              <div class="field-row">
+                <label for="auth-name" data-i18n="authNameLabel">队伍名称</label>
+                <input id="auth-name" type="text" required minlength="2" maxlength="80" placeholder="例如：Astro-Explorer-01" />
+              </div>
+              <div class="field-row">
+                <label for="auth-affiliation" data-i18n="authAffilLabel">所属单位 / 高校（可选）</label>
+                <input id="auth-affiliation" type="text" maxlength="120" placeholder="高校 / 科研院所 / 个人探索者" />
+              </div>
+            </div>
+            <div class="field-row">
+              <label for="auth-members" data-i18n="authMembersLabel">队员名单（可选）</label>
+              <input id="auth-members" type="text" maxlength="240" placeholder="逗号分隔，个人参赛留空" />
+            </div>
+
+            <div class="field-row">
+              <div class="label-split">
+                <label data-i18n="regSelectTracksLabel">选择参赛内容（1–5 人/队，每人限报 1 队，限选 1–2 类）</label>
+                <span class="char-counter" id="reg-track-count">已选 0 / 2 项</span>
+              </div>
+              <div class="reg-tracks-grid">
+                <label class="reg-track-option">
+                  <input type="checkbox" name="reg-track" value="starter_tasks" />
+                  <span><strong data-i18n="rtStarterTitle">新手任务</strong><small data-i18n="rtStarterDesc">限选一题：寻找另一个地球 / 巨兽迷踪（各自独立排名）</small></span>
+                </label>
+                <div class="starter-choice-box" id="starter-task-choice-box" hidden>
+                  <span class="starter-choice-label" data-i18n="rtStarterPickLabel">请选择新手任务题目（限选 1 题）：</span>
+                  <div class="starter-choice-row">
+                    <label class="starter-choice-pill">
+                      <input type="radio" name="starter-task-choice" value="exoplanet" />
+                      <span data-i18n="homeTaskExo">寻找另一个地球</span>
+                    </label>
+                    <label class="starter-choice-pill">
+                      <input type="radio" name="starter-task-choice" value="blackhole" />
+                      <span data-i18n="homeTaskBh">巨兽迷踪</span>
+                    </label>
+                  </div>
+                </div>
+                <label class="reg-track-option">
+                  <input type="checkbox" name="reg-track" value="ask_question" />
+                  <span><strong data-i18n="rtAskTitle">发现广场 · 提出新问题</strong><small data-i18n="rtAskDesc">围绕未知源提交研究简报，计入提出问题榜</small></span>
+                </label>
+                <label class="reg-track-option">
+                  <input type="checkbox" name="reg-track" value="improve_solution" />
+                  <span><strong data-i18n="rtImpTitle">发现广场 · 解法改进与反例求真</strong><small data-i18n="rtImpDesc">提交改进解法、独立复核或反例，计入解法改进榜</small></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="legal-box">
+              <label class="legal-check">
+                <input id="auth-agree" type="checkbox" />
+                <span>我已阅读并同意<button class="legal-link-btn" id="open-terms" type="button" data-open-legal="terms" data-i18n="termsLink">《用户服务协议》</button>，并已阅读<button class="legal-link-btn" id="open-privacy" type="button" data-open-legal="privacy" data-i18n="privacyLink">《隐私政策》</button>。</span>
+              </label>
+              <p class="legal-summary-note" data-i18n="authLegalSummary">平台服务方：成都退火科技有限公司。提交报名后可随时在本窗口回看队伍名称、已选参赛内容和报名状态。</p>
+            </div>
+
+            <div class="modal-foot">
+              <button class="btn-pill-glass" data-close-modal="modal-auth" type="button" data-i18n="modalCancel">关闭</button>
+              <button class="btn-pill-white" id="btn-submit-reg" type="submit" data-i18n="authSubmitBtn">提交报名</button>
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="auth-powered-corner" data-powered-by="annealing-tech">退火科技提供技术支持 · v2026-12-28-v1</div>
+    </div>
+  </div>
+
+  <!-- Legal Modal: Terms of Service -->
+  <div class="modal-backdrop" id="modal-terms" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="terms-modal-title">
+      <div class="modal-head">
+        <h2 id="terms-modal-title" data-i18n="termsTitle">用户服务协议</h2>
+        <button class="modal-close" data-close-modal="modal-terms" type="button" aria-label="关闭" data-i18n="modalClose">关闭</button>
+      </div>
+      <div class="modal-form modal-form-scroll legal-doc-body">
+        <div class="legal-doc-meta">
+          <span>平台服务方：<strong>成都退火科技有限公司</strong> · 版本 2026-12-28-v1（占位版）</span>
+          <a href="/terms.html" target="_blank" rel="noopener noreferrer">在新页面打开全文 ↗</a>
+        </div>
+        <ol class="legal-list legal-doc-list">
+          <li data-i18n="clause1">本平台由成都退火科技有限公司提供服务。参赛者应严格遵守 Gaia DR4 等公开巡天数据使用协议，不得反查、窃取或泄露盲测集未公开真值。</li>
+          <li data-i18n="clause2">所有提交代码、研究简报与评议记录需支持第三方在统一环境中独立复算与复核；发现抄袭、改写刷分或恶意重复提交将被原创性核验拦截或扣分。</li>
+          <li data-i18n="clause3">【重要成果与署名授权】参赛过程中如产出具有重大科学价值或经科学团队复核确认进入科研级望远镜后随观测的重要成果，相关科学署名权依法依规归属实际贡献团队（含发现、复核与关键反例贡献）。</li>
+          <li data-i18n="clause4">【成果展示与评测优化授权】涉及将脱敏后的重要成果、提交代码、研究简报与评审轨迹用于平台对外成果展示、公开复现基准建设与科研评测模型优化的，平台服务方（成都退火科技有限公司）仅在去标识化边界内合理使用，不公开个人联络方式与非公开凭据；如对特定成果展示有额外要求，可随时联系平台服务方协商或申请撤回。</li>
+        </ol>
+        <div class="modal-foot">
+          <button class="btn-pill-white" data-close-modal="modal-terms" type="button" data-i18n="legalAck">我已了解</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Legal Modal: Privacy Policy -->
+  <div class="modal-backdrop" id="modal-privacy" aria-hidden="true">
+    <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title">
+      <div class="modal-head">
+        <h2 id="privacy-modal-title" data-i18n="privacyTitle">隐私政策</h2>
+        <button class="modal-close" data-close-modal="modal-privacy" type="button" aria-label="关闭" data-i18n="modalClose">关闭</button>
+      </div>
+      <div class="modal-form modal-form-scroll legal-doc-body">
+        <div class="legal-doc-meta">
+          <span>平台服务方：<strong>成都退火科技有限公司</strong> · 版本 2026-12-28-v1（占位版）</span>
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">在新页面打开全文 ↗</a>
+        </div>
+        <ol class="legal-list legal-doc-list">
+          <li data-i18n="priv1">身份信息收集最小化：平台服务方（成都退火科技有限公司）仅收集登录认证、赛事报名、协议确认记录（用户、时间、版本与勾选项）及后随联络所必需的信息，不会在发现广场公开展示个人联络方式。</li>
+          <li data-i18n="priv2">脱敏与公开边界：公开榜单与评议区仅展示队名/昵称、代码与科学证据；个人联络方式、账号凭据与协议审计记录严格隔离存储。</li>
+          <li data-i18n="priv3">单独授权边界：关于将脱敏轨迹用于科研评测模型优化或成果展示的事项，采用默认不勾选的独立可选项，您可随时在账号弹窗中更改授权状态。</li>
+          <li data-i18n="priv4">撤回与申诉途径：如对数据使用、评议结论或个人信息有异议，可在赛期内联系平台服务方成都退火科技有限公司申请复核、更正或注销非公开联络信息。</li>
+        </ol>
+        <div class="modal-foot">
+          <button class="btn-pill-white" data-close-modal="modal-privacy" type="button" data-i18n="legalAck">我已了解</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Frosted-Glass Pill Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./data.js?v=20261228a"></script>
+  <script src="./live_arena.js?v=20261228a"></script>
+  <script src="./skymap.js?v=20261228a"></script>
+  <script src="./charts.js?v=20261228a"></script>
+  <script src="./app.js?v=20261229a"></script>
+  <script src="/review_portal.js?v=20261229a"></script>
+</body>
+</html>
