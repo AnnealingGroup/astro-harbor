@@ -1,3 +1,4 @@
+import { formatBeijingTime } from "../utils/time";
 import React, { useEffect, useState } from "react";
 import { api, PublicUser } from "../api/client";
 import { XinglongAirmassChart } from "../components/charts/AstroCharts";
@@ -87,7 +88,7 @@ export const ObservatoryView: React.FC<{
               <div className="flex flex-wrap items-center gap-3">
                 <span className="font-mono-code font-semibold">{s.slot_id}</span>
                 <span className="font-mono-code">{s.toi_id}</span>
-                <span style={{ color: "var(--ink-secondary)" }}>{s.window_start_utc.slice(0, 16)} UTC</span>
+                <span style={{ color: "var(--ink-secondary)" }}>{formatBeijingTime(s.window_start_utc)} (UTC+8)</span>
                 <span style={{ color: "var(--ink-muted)" }}>Airmass {s.min_airmass} · MaxAlt {s.max_alt_deg}°</span>
               </div>
               <div className="flex items-center gap-2">

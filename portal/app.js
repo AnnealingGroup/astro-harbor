@@ -3,6 +3,45 @@
    ========================================================================== */
 
 (function () {
+
+  function parseUtcOrIso(iso) {
+    if (!iso) return null;
+    const s = String(iso).trim();
+    if (!s) return null;
+    const hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(s);
+    const isNaiveIso = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s);
+    const d = new Date(!hasTz && isNaiveIso ? s.replace(" ", "T") + "Z" : s);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+
+  function formatBeijingTime(iso, fallback = "—") {
+    if (!iso) return fallback;
+    const d = parseUtcOrIso(iso);
+    if (!d) return String(iso);
+    return d.toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
+  }
+
+  function formatBeijingDate(iso, fallback = "—") {
+    if (!iso) return fallback;
+    const d = parseUtcOrIso(iso);
+    if (!d) return String(iso).slice(0, 10);
+    return d.toLocaleDateString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+
   const DATA = window.SW_DATA;
   const CHARTS = window.SW_CHARTS;
 
@@ -2676,7 +2715,7 @@ ${reproduce}
         agConfirmed.hidden = false;
         const metaEl = $("#auth-agreement-meta");
         if (metaEl) {
-          const ts = ag.confirmed_at ? String(ag.confirmed_at).replace("T", " ").replace("+00:00", " UTC") : "—";
+          const ts = ag.confirmed_at ? formatBeijingTime(ag.confirmed_at) : "—";
           metaEl.textContent = `协议版本：${ag.agreement_version || "2026-12-28-v1"} · 确认时间：${ts}`;
         }
         const optToggle = $("#confirmed-major-outcome-toggle");
@@ -2744,7 +2783,7 @@ ${reproduce}
       if (editBtn) editBtn.hidden = !isCaptain;
       if (leaveBtn) leaveBtn.hidden = !(tm && !isCaptain);
       if ($("#rsc-tracks")) $("#rsc-tracks").textContent = tLabels.join(en ? ", " : "、") || "—";
-      if ($("#rsc-time")) $("#rsc-time").textContent = String(reg.updated_at || reg.created_at || "—").replace("T", " ").replace("+00:00", " UTC");
+      if ($("#rsc-time")) $("#rsc-time").textContent = formatBeijingTime(reg.updated_at || reg.created_at, "—");
     } else if (statusCard) {
       statusCard.hidden = true;
     }
@@ -3389,8 +3428,8 @@ python verify.py --data-dir ./data --out-json ./out.json
           const badge = k.is_active
             ? `<span style="color:#6ee7b7;font-size:11px;">生效中</span>`
             : (k.is_expired ? `<span style="color:#fbbf24;font-size:11px;">已过期</span>` : `<span style="color:#f87171;font-size:11px;">已吊销</span>`);
-          const lastUsed = k.last_used_at ? String(k.last_used_at).slice(0, 16).replace("T", " ") : "尚未使用";
-          const expStr = k.expires_at ? `到期 ${String(k.expires_at).slice(0, 10)}` : "永不过期";
+          const lastUsed = k.last_used_at ? formatBeijingTime(k.last_used_at) : "尚未使用";
+          const expStr = k.expires_at ? `到期 ${formatBeijingDate(k.expires_at)}` : "永不过期";
           const revokeBtn = !k.is_revoked
             ? `<button class="btn-pill-glass btn-sm-pill btn-revoke-user-key" data-key-id="${k.id}" type="button" style="color:#fca5a5;padding:3px 9px;font-size:11px;">吊销</button>`
             : "";

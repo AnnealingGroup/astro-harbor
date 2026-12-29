@@ -1,3 +1,4 @@
+import { formatBeijingTime } from "../../utils/time";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 interface ReviewGovernancePanelProps {
@@ -88,12 +89,7 @@ interface GovernanceState {
 type SubTab = "reviews" | "rsi" | "science" | "appeals";
 
 function fmtTime(iso?: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString("zh-CN", { hour12: false });
-  } catch {
-    return iso;
-  }
+  return formatBeijingTime(iso);
 }
 
 export const ReviewGovernancePanel: React.FC<ReviewGovernancePanelProps> = ({

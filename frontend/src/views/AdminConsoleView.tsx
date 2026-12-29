@@ -1,3 +1,4 @@
+import { formatBeijingTime } from "../utils/time";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AdminAuditLogEntry,
@@ -68,12 +69,7 @@ function toScore100(val?: number | null): number {
 }
 
 function formatTime(iso?: string | null): string {
-  if (!iso) return "—";
-  try {
-    return new Date(iso).toLocaleString("zh-CN", { hour12: false });
-  } catch {
-    return iso;
-  }
+  return formatBeijingTime(iso);
 }
 
 function authViaLabel(authVia: AdminPrincipalInfo["auth_via"]): string {

@@ -9,6 +9,7 @@ import json
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
+from backend.app.utils.time import iso_beijing, now_beijing_iso
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
@@ -409,7 +410,7 @@ async def get_vetting_techniques(session: AsyncSession = Depends(get_session)) -
                 "rule_promoted": bool(c.rule_promoted),
                 "author": users.get(c.challenger_id, f"User#{c.challenger_id}"),
                 "verified_hits": 1,
-                "created_at": c.created_at.isoformat(),
+                "created_at": iso_beijing(c.created_at),
             }
         )
 
@@ -443,7 +444,7 @@ async def stream_board_updates(request: Request) -> StreamingResponse:
                 ).scalars().all()
             payload = {
                 "revision": f"r-{len(ga_ids)}-{len(mb_ids)}-{len(ch_ids)}",
-                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "updated_at": now_beijing_iso(),
                 "gate_a_runs": len(ga_ids),
                 "model_runs": len(mb_ids),
                 "promoted_rules": len(ch_ids),
@@ -908,10 +909,10 @@ def _serialize_api_key(r: ApiKey, *, raw_key: str | None = None) -> dict[str, An
         "is_active": bool(r.is_active) and not is_expired,
         "is_revoked": not bool(r.is_active),
         "is_expired": is_expired,
-        "expires_at": r.expires_at.isoformat() if r.expires_at else None,
-        "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
-        "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
-        "created_at": r.created_at.isoformat(),
+        "expires_at": iso_beijing(r.expires_at),
+        "last_used_at": iso_beijing(r.last_used_at),
+        "revoked_at": iso_beijing(r.revoked_at),
+        "created_at": iso_beijing(r.created_at),
     }
     if raw_key is not None:
         out["api_key"] = raw_key
@@ -999,7 +1000,7 @@ async def revoke_api_key(
     key_row.is_active = False
     key_row.revoked_at = utcnow()
     await session.commit()
-    return {"id": key_row.id, "is_active": False, "revoked_at": key_row.revoked_at.isoformat()}
+    return {"id": key_row.id, "is_active": False, "revoked_at": iso_beijing(key_row.revoked_at)}
 
 
 @router.post("/auth/demo-switch")
@@ -1261,8 +1262,8 @@ def _serialize_team_registration(reg: TeamRegistration) -> dict[str, Any]:
         "agreed_terms": bool(reg.agreed_terms),
         "status": reg.status or "submitted",
         "status_label_zh": "已提交报名" if (reg.status or "submitted") == "submitted" else reg.status,
-        "created_at": reg.created_at.isoformat() if reg.created_at else None,
-        "updated_at": reg.updated_at.isoformat() if reg.updated_at else None,
+        "created_at": iso_beijing(reg.created_at),
+        "updated_at": iso_beijing(reg.updated_at),
     }
 
 
@@ -1513,7 +1514,7 @@ async def list_my_team_submissions(
                 "eval_state": s.eval_state,
                 "public_reward": s.public_reward,
                 "model_name": s.model_name,
-                "created_at": s.created_at.isoformat(),
+                "created_at": iso_beijing(s.created_at),
             }
             for s in solve_rows
         ],
@@ -1529,7 +1530,7 @@ async def list_my_team_submissions(
                 "score": p.score,
                 "grade": p.grade,
                 "passed": p.passed,
-                "created_at": p.created_at.isoformat(),
+                "created_at": iso_beijing(p.created_at),
             }
             for p in author_rows
         ],
@@ -1753,8 +1754,8 @@ async def list_batches(slug: str, session: AsyncSession = Depends(get_session)) 
             "id": b.id,
             "batch_code": b.batch_code,
             "title": b.title,
-            "release_at": b.release_at.isoformat(),
-            "challenge_close_at": b.challenge_close_at.isoformat(),
+            "release_at": iso_beijing(b.release_at),
+            "challenge_close_at": iso_beijing(b.challenge_close_at),
             "target_count": b.target_count,
         }
         for b in batches
@@ -1936,7 +1937,7 @@ async def get_target_dossier(toi_id: str, session: AsyncSession = Depends(get_se
                 "status": s.status,
                 "public_reward": s.public_reward,
                 "verdict_item": next((it for it in s.verdict_json.get("items", []) if it.get("target_id") == toi_id), None),
-                "created_at": s.created_at.isoformat(),
+                "created_at": iso_beijing(s.created_at),
             }
             for s in subs
         ],
@@ -2721,7 +2722,7 @@ async def list_submissions(session: AsyncSession = Depends(get_session)) -> list
             "target_ids": r.target_ids_json,
             "status": r.status,
             "public_reward": r.public_reward,
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_beijing(r.created_at),
         }
         for r in rows
     ]
@@ -2820,7 +2821,7 @@ async def list_open_challenges(session: AsyncSession = Depends(get_session)) -> 
                 "public_reward": s.public_reward,
                 "stake_amount": s.stake_amount,
                 "items": s.verdict_json.get("items", []),
-                "created_at": s.created_at.isoformat(),
+                "created_at": iso_beijing(s.created_at),
             }
             for s in subs
         ],
@@ -2835,7 +2836,7 @@ async def list_open_challenges(session: AsyncSession = Depends(get_session)) -> 
                 "verdict_status": c.verdict_status,
                 "adjudication_reason": c.adjudication_reason,
                 "rule_promoted": c.rule_promoted,
-                "created_at": c.created_at.isoformat(),
+                "created_at": iso_beijing(c.created_at),
             }
             for c in challenges
         ],
@@ -3113,7 +3114,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
         frontier_points.append(
             {
                 "id": s.id,
-                "ts": s.created_at.isoformat(),
+                "ts": iso_beijing(s.created_at),
                 "author": u.display_name if u else f"User#{s.user_id}",
                 "model_name": s.model_name,
                 "agent_harness": s.agent_harness,
@@ -3177,7 +3178,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "l1_class_f1": round(float(metrics.get("l1_class_f1", 0.0)), 4),
                 "l1_trap_rejection_rate": round(float(metrics.get("l1_trap_rejection_rate", 0.0)), 4),
                 "l1_rv_amp_mae_kms": round(float(metrics.get("l1_rv_amp_mae_kms", 0.0)), 3),
-                "created_at": s.created_at.isoformat(),
+                "created_at": iso_beijing(s.created_at),
             }
         )
 
@@ -3204,7 +3205,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "trace_score": int((s.trace_attestation_json or {}).get("trace_score") or 0),
                 "sandbox_mode": run.sandbox_mode if run else "pending",
                 "duration_sec": round(float(run.duration_sec), 2) if run else 0.0,
-                "created_at": s.created_at.isoformat(),
+                "created_at": iso_beijing(s.created_at),
             }
         )
 
@@ -3272,7 +3273,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
             "trace_score": int((s.trace_attestation_json or {}).get("trace_score") or 0),
             "sandbox_mode": run.sandbox_mode if run else "pending",
             "duration_sec": round(float(run.duration_sec), 2) if run else 0.0,
-            "created_at": s.created_at.isoformat(),
+            "created_at": iso_beijing(s.created_at),
         }
         if include_pillars:
             entry["pillars"] = {}
@@ -3320,14 +3321,14 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
         )
         bench_tracks[tid] = meta
 
-    latest_ts = max(
+    latest_ts = iso_beijing(max(
         [s.created_at for s in all_ga_subs] + [s.created_at for s in all_v3_subs],
         default=datetime.now(timezone.utc),
-    ).isoformat()
+    ))
     revision = f"ga-{len(all_ga_subs)}-v3-{len(all_v3_subs)}-{latest_ts}"
 
     return {
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": now_beijing_iso(),
         "revision": revision,
         "baseline_score": GATE_A_BASELINE_SCORE,
         "pillar_defs": PILLAR_DEFS,
@@ -3354,7 +3355,7 @@ async def get_leaderboard(session: AsyncSession = Depends(get_session)) -> dict[
                 "points_delta": c.points_delta,
                 "evidence_hash": c.evidence_hash,
                 "note": c.note,
-                "created_at": c.created_at.isoformat(),
+                "created_at": iso_beijing(c.created_at),
             }
             for c in ledger
         ],
@@ -3421,7 +3422,7 @@ async def get_model_eval_run_detail(
         "reward_detail": run.reward_detail_json or {},
         "script_snippet": run.script_snippet,
         "author": author_user.display_name if author_user else f"User#{run.user_id}",
-        "created_at": run.created_at.isoformat(),
+        "created_at": iso_beijing(run.created_at),
     }
 
 

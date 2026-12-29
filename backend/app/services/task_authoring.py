@@ -16,6 +16,7 @@ import tomllib
 import zipfile
 import zlib
 from datetime import datetime, timezone
+from backend.app.utils.time import now_beijing_iso
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -590,7 +591,7 @@ def _finalize_review(
         "reason": reason or None,
         "pipeline_config_version": int(config_version),
         "scoring_note": "静态审核流水线（L0 包结构 / L1 规范预检 / L2 安全与可执行性 / L3 质量完整性），满分 100；支持管理后台动态调整阈值与权重。",
-        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+        "reviewed_at": now_beijing_iso(),
     }
 
 

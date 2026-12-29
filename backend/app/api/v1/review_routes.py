@@ -20,6 +20,7 @@ from backend.app.api.v1.authoring_routes import _serialize_package, run_task_pac
 from backend.app.api.v1.deps import get_current_user, get_optional_user
 from backend.app.config import settings
 from backend.app.db.models import (
+from backend.app.utils.time import iso_beijing
     AdminAuditLog,
     LeaderboardRefreshRun,
     PipelinePatchRule,
@@ -51,7 +52,7 @@ _store = LocalArtifactStore(settings.artifacts_dir)
 
 
 def _iso(dt: Any) -> str | None:
-    return dt.isoformat() if dt is not None else None
+    return iso_beijing(dt)
 
 
 async def _write_audit(

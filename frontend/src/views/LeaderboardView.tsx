@@ -1,3 +1,4 @@
+import { formatBeijingClock } from "../utils/time";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api, BenchV3Track, GateABoardEntry, GateASubmissionRow, LeaderboardPayload } from "../api/client";
 import { IconBolt, IconShieldCheck, IconTrophy } from "../components/icons/Icons";
@@ -72,8 +73,7 @@ function fmt2(n: number) {
 }
 
 function fmtTime(iso: string) {
-  const d = new Date(iso);
-  return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}:${d.getSeconds().toString().padStart(2, "0")}`;
+  return formatBeijingClock(iso);
 }
 
 

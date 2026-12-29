@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
+from backend.app.utils.time import iso_beijing, now_beijing_iso
 from typing import Any
 
 from backend.app.db.models import ModelEvalRun, User
@@ -295,7 +296,7 @@ def aggregate_model_benchmark(
         frontier_points.append(
             {
                 "id": r.id,
-                "ts": r.created_at.isoformat(),
+                "ts": iso_beijing(r.created_at),
                 "author": user_map[r.user_id].display_name if r.user_id in user_map else f"User#{r.user_id}",
                 "model_name": r.model_name,
                 "agent_harness": r.agent_harness,
@@ -327,17 +328,17 @@ def aggregate_model_benchmark(
             "eval_mode": r.eval_mode,
             "trust_tier": getattr(r, "trust_tier", None) or ("Verified-Container" if r.eval_mode in {"harbor_docker", "harbor_container"} else "CLI-Inferred"),
             "author": user_map[r.user_id].display_name if r.user_id in user_map else f"User#{r.user_id}",
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_beijing(r.created_at),
         }
         for r in recent
     ]
 
-    latest_ts = max((r.created_at for r in filtered), default=datetime.now(timezone.utc)).isoformat()
+    latest_ts = iso_beijing(max((r.created_at for r in filtered), default=datetime.now(timezone.utc)))
     revision = f"mb-{len(filtered)}-{latest_ts}"
 
     return {
         "suite_id": suite_id,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": now_beijing_iso(),
         "revision": revision,
         "tasks_total": len(HARBOR_PILOT_TASKS),
         "task_catalog": HARBOR_PILOT_TASKS,

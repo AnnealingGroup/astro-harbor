@@ -9,6 +9,7 @@ import hmac
 import json
 import time
 from datetime import datetime, timezone
+from backend.app.utils.time import iso_beijing
 from typing import Any
 
 from fastapi import HTTPException
@@ -159,7 +160,7 @@ async def get_active_legal_documents(session: AsyncSession) -> dict[str, Any]:
         return get_legal_documents_payload()
     doc = normalize_legal_documents_payload(active.payload_json or {})
     doc["release_version"] = active.version
-    doc["published_at"] = active.published_at.isoformat() if active.published_at else None
+    doc["published_at"] = iso_beijing(active.published_at)
     return doc
 
 
@@ -271,7 +272,7 @@ def serialize_consent_record(row: UserAgreementConsent) -> dict[str, Any]:
         "major_outcome_auth_opt_in": bool(row.major_outcome_auth_opt_in),
         "selections": dict(row.selections_json or {}),
         "source": row.source,
-        "confirmed_at": row.confirmed_at.isoformat() if row.confirmed_at else None,
+        "confirmed_at": iso_beijing(row.confirmed_at),
     }
 
 
@@ -296,7 +297,7 @@ def serialize_user_agreement_status(
         "accepted_terms_and_privacy": bool(consent.accepted_terms_and_privacy) if consent else False,
         "major_outcome_auth_opt_in": bool(consent.major_outcome_auth_opt_in) if consent else False,
         "agreement_version": consent.agreement_version if consent else None,
-        "confirmed_at": consent.confirmed_at.isoformat() if (consent and consent.confirmed_at) else None,
+        "confirmed_at": iso_beijing(consent.confirmed_at) if consent else None,
         "source": consent.source if consent else None,
         "selections": dict(consent.selections_json or {}) if consent else {},
     }

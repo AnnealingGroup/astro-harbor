@@ -10,6 +10,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.db.models import Team, TeamMember, TeamRegistration, User, utcnow
+from backend.app.utils.time import iso_beijing
 
 TEAM_TRACK_LABELS_ZH: dict[str, str] = {
     "starter_tasks": "新手任务",
@@ -82,7 +83,7 @@ async def serialize_team(
                 "display_name": u.display_name,
                 "email": u.email,
                 "role": tm.role,
-                "joined_at": tm.joined_at.isoformat() if tm.joined_at else None,
+                "joined_at": iso_beijing(tm.joined_at),
             }
         )
 
@@ -108,8 +109,8 @@ async def serialize_team(
         "members": members,
         "my_role": my_role,
         "status": team.status or "active",
-        "created_at": team.created_at.isoformat() if team.created_at else None,
-        "updated_at": team.updated_at.isoformat() if team.updated_at else None,
+        "created_at": iso_beijing(team.created_at),
+        "updated_at": iso_beijing(team.updated_at),
     }
 
 

@@ -8,6 +8,7 @@ import hashlib
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from backend.app.utils.time import iso_beijing, now_beijing_iso
 from pathlib import Path
 from typing import Any
 
@@ -292,7 +293,7 @@ async def compute_task_dedup(
 
     is_dup = bool(exact_match or best_sim >= threshold)
     return {
-        "checked_at": utcnow().isoformat(),
+        "checked_at": now_beijing_iso(),
         "is_duplicate": is_dup,
         "exact_hash_match": exact_match,
         "max_similarity": round(best_sim, 4),
@@ -467,7 +468,7 @@ async def execute_leaderboard_refresh(
         "solve_entries_count": run.solve_entries_count,
         "author_entries_count": run.author_entries_count,
         "reviewer_entries_count": run.reviewer_entries_count,
-        "refreshed_at": run.created_at.isoformat() if run.created_at else None,
+        "refreshed_at": iso_beijing(run.created_at),
         "next_refresh_at": compute_next_refresh_iso(hour, minute),
     }
 

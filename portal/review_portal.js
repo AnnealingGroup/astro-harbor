@@ -13,9 +13,23 @@
   function fmtTime(iso) {
     if (!iso) return "—";
     try {
-      return new Date(iso).toLocaleString("zh-CN", { hour12: false });
+      var s = String(iso).trim();
+      var hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(s);
+      var isNaive = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s);
+      var d = new Date(!hasTz && isNaive ? s.replace(" ", "T") + "Z" : s);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString("zh-CN", {
+        timeZone: "Asia/Shanghai",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+      });
     } catch (_) {
-      return iso;
+      return String(iso);
     }
   }
 

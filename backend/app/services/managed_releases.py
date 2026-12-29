@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.config import settings
 from backend.app.db.models import ManagedAssetRelease, utcnow
+from backend.app.utils.time import iso_beijing
 
 ASSET_TYPE_OFFICIAL_TASK = "official_task"
 ASSET_TYPE_EVAL_PIPELINE = "eval_pipeline"
@@ -144,8 +145,8 @@ def serialize_release(row: ManagedAssetRelease, *, include_payload: bool = True)
         "release_notes": row.release_notes or "",
         "created_by": row.created_by,
         "published_by": row.published_by,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
-        "published_at": row.published_at.isoformat() if row.published_at else None,
+        "created_at": iso_beijing(row.created_at),
+        "published_at": iso_beijing(row.published_at),
     }
     if include_payload:
         out["payload"] = copy.deepcopy(row.payload_json or {})
@@ -467,7 +468,7 @@ async def get_active_official_tasks_public_map(session: AsyncSession) -> dict[st
             merged = normalize_official_task_payload(slug, active.payload_json or {})
             public_only = {k: v for k, v in merged.items() if k in PUBLIC_OFFICIAL_TASK_FIELDS}
             public_only["active_version"] = active.version
-            public_only["published_at"] = active.published_at.isoformat() if active.published_at else None
+            public_only["published_at"] = iso_beijing(active.published_at)
             result[slug] = public_only
         else:
             base["active_version"] = "builtin"

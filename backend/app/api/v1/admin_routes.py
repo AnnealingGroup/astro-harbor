@@ -26,6 +26,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta, timezone
+from backend.app.utils.time import iso_beijing, now_beijing
 from pathlib import Path
 from typing import Any
 
@@ -646,7 +647,7 @@ async def admin_list_solve_submissions(
             "eval_state": r.eval_state,
             "public_reward": r.public_reward,
             "zero_reason": r.zero_reason,
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_beijing(r.created_at),
         }
         for r, u_handle, u_name in rows
     ]
@@ -776,8 +777,8 @@ async def admin_list_author_submissions(
             "grade": r.grade,
             "passed": r.passed,
             "review": r.review_json,
-            "created_at": r.created_at.isoformat(),
-            "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+            "created_at": iso_beijing(r.created_at),
+            "reviewed_at": iso_beijing(r.reviewed_at),
         }
         for r, u_handle, u_name in rows
     ]
@@ -887,7 +888,7 @@ async def admin_list_audit_logs(
             "reason": r.reason,
             "before": r.before_json,
             "after": r.after_json,
-            "created_at": r.created_at.isoformat(),
+            "created_at": iso_beijing(r.created_at),
         }
         for r in rows
     ]
@@ -1111,7 +1112,7 @@ async def admin_get_pipeline_config(
         "key": "review_pipeline",
         "version": version,
         "updated_by": updated_by,
-        "updated_at": updated_at.isoformat() if updated_at else None,
+        "updated_at": iso_beijing(updated_at),
         "config": cfg,
         "defaults": DEFAULT_REVIEW_PIPELINE_CONFIG,
         "check_definitions": get_check_definitions(),
@@ -1142,7 +1143,7 @@ async def admin_update_pipeline_config(
         "ok": True,
         "version": version,
         "updated_by": actor,
-        "updated_at": updated_at.isoformat(),
+        "updated_at": iso_beijing(updated_at),
         "actor": actor,
         "auth_via": principal.auth_via,
         "audit_id": audit.id,
@@ -1176,7 +1177,7 @@ async def admin_reset_pipeline_config(
         "ok": True,
         "version": version,
         "updated_by": actor,
-        "updated_at": updated_at.isoformat(),
+        "updated_at": iso_beijing(updated_at),
         "actor": actor,
         "auth_via": principal.auth_via,
         "audit_id": audit.id,
@@ -1279,7 +1280,7 @@ async def admin_get_solve_submission_detail(
         "target_ids": sub.target_ids_json,
         "verdict": sub.verdict_json,
         "trace_attestation": sub.trace_attestation_json,
-        "created_at": sub.created_at.isoformat(),
+        "created_at": iso_beijing(sub.created_at),
         "verification_runs": [
             {
                 "id": r.id,
@@ -1289,7 +1290,7 @@ async def admin_get_solve_submission_detail(
                 "l2_flags": r.l2_flags,
                 "reward": r.reward_json,
                 "duration_sec": round(float(r.duration_sec or 0.0), 3),
-                "created_at": r.created_at.isoformat(),
+                "created_at": iso_beijing(r.created_at),
             }
             for r in runs
         ],
@@ -1584,10 +1585,10 @@ async def admin_list_users(
                 "team_role": tinfo["role"] if tinfo else None,
                 "agreement_accepted": bool(cons and cons.accepted_terms_and_privacy),
                 "agreement_version": cons.agreement_version if cons else None,
-                "agreement_confirmed_at": cons.confirmed_at.isoformat() if cons and cons.confirmed_at else None,
+                "agreement_confirmed_at": iso_beijing(cons.confirmed_at) if cons else None,
                 "solve_count": solve_counts.get(u.id, 0),
                 "author_count": author_counts.get(u.id, 0),
-                "created_at": u.created_at.isoformat() if u.created_at else None,
+                "created_at": iso_beijing(u.created_at),
             }
         )
 
@@ -1662,7 +1663,7 @@ async def admin_export_dataset(
                 "eval_state": r.eval_state,
                 "public_reward": r.public_reward,
                 "zero_reason": r.zero_reason or "",
-                "created_at": r.created_at.isoformat(),
+                "created_at": iso_beijing(r.created_at),
             })
     elif ds == "author":
         columns = [
@@ -1691,8 +1692,8 @@ async def admin_export_dataset(
                 "grade": r.grade,
                 "passed": r.passed,
                 "package_filename": r.package_filename,
-                "created_at": r.created_at.isoformat(),
-                "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else "",
+                "created_at": iso_beijing(r.created_at),
+                "reviewed_at": iso_beijing(r.reviewed_at) or "",
             })
     elif ds == "teams":
         await _backfill_all_legacy_registrations(session)
@@ -1741,7 +1742,7 @@ async def admin_export_dataset(
                 "team_role": tinfo["role"] if tinfo else "",
                 "agreement_accepted": bool(cons and cons.accepted_terms_and_privacy),
                 "agreement_version": cons.agreement_version if cons else "",
-                "created_at": u.created_at.isoformat() if u.created_at else "",
+                "created_at": iso_beijing(u.created_at) or "",
             })
     elif ds == "audit":
         columns = ["id", "actor", "action", "target_type", "target_id", "reason", "before", "after", "created_at"]
@@ -1758,12 +1759,12 @@ async def admin_export_dataset(
                 "reason": r.reason,
                 "before": r.before_json,
                 "after": r.after_json,
-                "created_at": r.created_at.isoformat(),
+                "created_at": iso_beijing(r.created_at),
             })
     else:
         raise HTTPException(status_code=400, detail="Unsupported export dataset")
 
-    stamp = utcnow().strftime("%Y%m%d_%H%M%S")
+    stamp = now_beijing().strftime("%Y%m%d_%H%M%S")
     if fmt == "json":
         payload = json.dumps({"dataset": ds, "count": len(rows), "items": rows}, ensure_ascii=False, indent=2).encode("utf-8")
         return Response(
@@ -1884,7 +1885,7 @@ async def admin_list_official_tasks(
             {
                 "slug": slug,
                 "active_version": active.version if active is not None else "builtin",
-                "published_at": active.published_at.isoformat() if (active and active.published_at) else None,
+                "published_at": iso_beijing(active.published_at) if active else None,
                 "published_by": active.published_by if active else None,
                 "active_config": active_payload,
                 "runtime_dir": get_official_task_runtime_summary(slug),
@@ -2120,7 +2121,7 @@ async def admin_get_pipeline_status(
         "pipeline_config": {
             "version": cfg_ver,
             "updated_by": cfg_by,
-            "updated_at": cfg_at.isoformat() if cfg_at else None,
+            "updated_at": iso_beijing(cfg_at),
             "config": cfg,
         },
         "releases_count": len(releases),
@@ -2510,10 +2511,10 @@ def _serialize_admin_api_key(r: ApiKey, *, raw_key: str | None = None) -> dict[s
         "is_active": bool(r.is_active) and not is_expired,
         "is_revoked": not bool(r.is_active),
         "is_expired": is_expired,
-        "expires_at": r.expires_at.isoformat() if r.expires_at else None,
-        "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
-        "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
-        "created_at": r.created_at.isoformat(),
+        "expires_at": iso_beijing(r.expires_at),
+        "last_used_at": iso_beijing(r.last_used_at),
+        "revoked_at": iso_beijing(r.revoked_at),
+        "created_at": iso_beijing(r.created_at),
     }
     if raw_key is not None:
         out["api_key"] = raw_key
@@ -2641,7 +2642,7 @@ async def admin_create_api_key(
             "key_prefix": key_row.key_prefix,
             "label": clean_label,
             "scopes": final_scopes,
-            "expires_at": expires_at.isoformat() if expires_at else None,
+            "expires_at": iso_beijing(expires_at),
         },
     )
     session.add(audit)
@@ -2689,6 +2690,6 @@ async def admin_revoke_api_key(
     return {
         "id": key_row.id,
         "is_active": False,
-        "revoked_at": key_row.revoked_at.isoformat() if key_row.revoked_at else None,
+        "revoked_at": iso_beijing(key_row.revoked_at),
         "audit_id": audit.id,
     }

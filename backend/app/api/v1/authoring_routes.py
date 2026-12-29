@@ -21,6 +21,7 @@ from backend.app.api.v1.deps import get_current_user, get_optional_user, require
 from backend.app.config import settings
 from backend.app.db import session as db_session
 from backend.app.db.models import TaskPackageSubmission, User, utcnow
+from backend.app.utils.time import iso_beijing
 from backend.app.db.session import get_session
 from backend.app.services.agreements import require_user_agreement_confirmed
 from backend.app.services.connect_auth import (
@@ -73,7 +74,7 @@ def _origin_from_request(request: Request) -> str:
 
 
 def _iso(dt: datetime | None) -> str | None:
-    return dt.isoformat() if dt is not None else None
+    return iso_beijing(dt)
 
 
 def _serialize_package(

@@ -1,3 +1,4 @@
+import { formatBeijingShort } from "../../utils/time";
 import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 
@@ -249,7 +250,7 @@ export const XinglongAirmassChart: React.FC<{
       textStyle: { color: dark ? "#f8fafc" : "#0f172a", fontSize: 11 },
       formatter: (p: any) => {
         const d = slots[p.dataIndex];
-        return `${d.toi_id}<br/>最佳窗口: ${d.window_start_utc.slice(5, 16)} UTC<br/>最小 Airmass: ${d.min_airmass}`;
+        return `${d.toi_id}<br/>最佳窗口: ${formatBeijingShort(d.window_start_utc)} (UTC+8)<br/>最小 Airmass: ${d.min_airmass}`;
       },
     },
     xAxis: {
