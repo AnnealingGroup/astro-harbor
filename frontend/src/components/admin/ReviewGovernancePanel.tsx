@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 interface ReviewGovernancePanelProps {
   adminKey?: string;
@@ -160,6 +160,11 @@ export const ReviewGovernancePanel: React.FC<ReviewGovernancePanelProps> = ({
     [headers]
   );
 
+  const onToastRef = useRef(onToast);
+  useEffect(() => {
+    onToastRef.current = onToast;
+  }, [onToast]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -178,11 +183,11 @@ export const ReviewGovernancePanel: React.FC<ReviewGovernancePanelProps> = ({
       setNotes(nRes.notes || []);
       setAppeals(aRes.appeals || []);
     } catch (e: any) {
-      onToast(`加载 Review 与仲裁数据失败：${e?.message || e}`);
+      onToastRef.current(`加载 Review 与仲裁数据失败：${e?.message || e}`);
     } finally {
       setLoading(false);
     }
-  }, [fetchJson, onToast]);
+  }, [fetchJson]);
 
   useEffect(() => {
     void loadAll();

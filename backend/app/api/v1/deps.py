@@ -315,14 +315,14 @@ async def get_current_user(
 
         connect_user = await verify_connect_bearer_token(raw_key, session, request=request)
         if connect_user is not None:
-            enforce_rate_limit(f"connect_uid:{connect_user.id}", 120, 60)
+            enforce_rate_limit(f"connect_uid:{connect_user.id}", 300, 60)
             return connect_user
 
         raise HTTPException(status_code=401, detail="Invalid or revoked API key / Connect Bearer token")
 
     cookie_user = await _user_from_cookie(request, session)
     if cookie_user is not None:
-        enforce_rate_limit(f"web_uid:{cookie_user.id}", 120, 60)
+        enforce_rate_limit(f"web_uid:{cookie_user.id}", 300, 60)
         request.state.auth_source = "web_session"
         if cookie_user.connect_sub and is_connect_configured():
             await _enforce_connect_pdp_for_session_user(cookie_user, request, permissions=["platform:access"])

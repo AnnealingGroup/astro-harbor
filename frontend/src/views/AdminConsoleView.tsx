@@ -2902,7 +2902,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             adminKey={breakGlassKey || undefined}
             canOverride={canOverride}
             canManagePipeline={canManagePipeline}
-            onToast={(msg) => setToast(msg)}
+            onToast={setToast}
             onAuditChanged={() => {
               if (canViewAudit) {
                 void loadAuditOnly(1);
@@ -2916,7 +2916,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           <ManagedAssetsPanel
             adminKey={breakGlassKey || undefined}
             canManage={canManagePipeline}
-            onToast={(msg) => setToast(msg)}
+            onToast={setToast}
             onAuditChanged={() => {
               if (canViewAudit) {
                 void loadAuditOnly(1);
@@ -2929,7 +2929,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         {activeTab === "api-docs" && canRead && (
           <AdminApiDocsPanel
             adminKey={breakGlassKey || undefined}
-            onToast={(msg) => setToast(msg)}
+            onToast={setToast}
           />
         )}
 
