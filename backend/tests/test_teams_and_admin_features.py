@@ -14,7 +14,7 @@ from sqlalchemy import select
 from backend.app.api.v1.deps import hash_api_key
 from backend.app.config import settings
 from backend.app.db import session as db_sess
-from backend.app.db.models import Submission, Task, User, VerificationRun, WebSession, WeeklyBatch
+from backend.app.db.models import Submission, Task, TaskPackageSubmission, User, VerificationRun, WebSession, WeeklyBatch
 from backend.app.main import app, lifespan
 from backend.app.services import connect_auth
 
