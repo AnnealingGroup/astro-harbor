@@ -77,6 +77,29 @@ def _iso(dt: datetime | None) -> str | None:
     return iso_beijing(dt)
 
 
+def _is_pending_review(review: dict[str, Any] | None) -> bool:
+    """True when L5 completed without an official S because editorial review is pending."""
+    if not isinstance(review, dict):
+        return False
+    if review.get("pending_review") is True or review.get("review_status") == "pending_review":
+        return True
+    sci = review.get("scientific_review")
+    if not isinstance(sci, dict):
+        return False
+    if sci.get("S") is not None or sci.get("rawS") is not None:
+        return False
+    verdict = str(sci.get("verdict") or "")
+    dual_status = str(sci.get("dual_status") or "").lower()
+    panel_status = str((sci.get("panel") or {}).get("status") or "")
+    return (
+        dual_status in {"review", "partial"}
+        or "待复核" in verdict
+        or "材料不足" in verdict
+        or "待复核" in panel_status
+        or "需复核" in panel_status
+    )
+
+
 def _serialize_package(
     pkg: TaskPackageSubmission,
     author: User | None = None,
@@ -105,6 +128,8 @@ def _serialize_package(
                 "gate_passed",
                 "format_gate",
                 "paper_asset",
+                "pending_review",
+                "review_status",
             )
             if k in review
         }
@@ -116,6 +141,7 @@ def _serialize_package(
                 "veto_check": sci.get("veto_check"),
                 "summary": sci.get("summary"),
             }
+    pending_review = _is_pending_review(raw_review)
     in_bank = bool(pkg.in_public_bank or (pkg.status == "COMPLETED" and pkg.passed))
     can_download = bool(in_bank or (viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"})))
     checklist = pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) and pkg.checklist_feedback_json else build_checklist_feedback(raw_review)
@@ -138,9 +164,11 @@ def _serialize_package(
         "package_bytes": pkg.package_bytes,
         "package_sha256": pkg.package_sha256,
         "status": pkg.status,
-        "score": round(float(pkg.score or 0.0), 2),
-        "grade": pkg.grade,
-        "passed": bool(pkg.passed),
+        "score": None if pending_review else round(float(pkg.score or 0.0), 2),
+        "grade": "待复核" if pending_review else pkg.grade,
+        "passed": False if pending_review else bool(pkg.passed),
+        "pending_review": pending_review,
+        "review_status": "pending_review" if pending_review else "settled",
         "parent_submission_id": pkg.parent_submission_id,
         "version_tag": pkg.version_tag or "v1",
         "tags": pkg.tags_json if isinstance(pkg.tags_json, list) else [],
@@ -478,11 +506,14 @@ async def task_authoring_leaderboard(
             .join(User, User.id == TaskPackageSubmission.user_id, isouter=True)
             .where(TaskPackageSubmission.status == "COMPLETED")
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
-            .limit(200)
+            .limit(500)
         )
     ).all()
-    if dedup:
-        parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in rows}
+    ranked_rows = [(pkg, author) for pkg, author in rows if not _is_pending_review(pkg.review_json)]
+    pending_rows = [(pkg, author) for pkg, author in rows if _is_pending_review(pkg.review_json)]
+
+    def _dedup_rows(items: list[tuple[TaskPackageSubmission, User]]) -> list[tuple[TaskPackageSubmission, User]]:
+        parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in items}
         referenced_parents = {int(pid) for pid in parent_by_id.values() if pid is not None}
 
         def _lineage_key(pkg: TaskPackageSubmission) -> str:
@@ -503,22 +534,32 @@ async def task_authoring_leaderboard(
 
         seen_keys: set[str] = set()
         deduped = []
-        for pkg, author in rows:
+        for pkg, author in items:
             lk = _lineage_key(pkg)
             if lk in seen_keys:
                 continue
             seen_keys.add(lk)
             deduped.append((pkg, author))
-        rows = deduped[:50]
+        return deduped
+
+    if dedup:
+        ranked_rows = _dedup_rows(ranked_rows)[:50]
+        pending_rows = _dedup_rows(pending_rows)[:50]
     else:
-        rows = rows[:50]
+        ranked_rows = ranked_rows[:50]
+        pending_rows = pending_rows[:50]
     team_map = await get_team_map_for_users(session)
     return {
-        "count": len(rows),
+        "count": len(ranked_rows),
+        "pending_review_count": len(pending_rows),
         "dedup": dedup,
         "leaderboard": [
             _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
-            for pkg, author in rows
+            for pkg, author in ranked_rows
+        ],
+        "pending_review": [
+            _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
+            for pkg, author in pending_rows
         ],
     }
 
@@ -592,6 +633,8 @@ _ALLOWED_REVIEW_KEYS = {
     "gate_passed",
     "format_gate",
     "paper_asset",
+    "pending_review",
+    "review_status",
 }
 
 
@@ -656,10 +699,15 @@ async def internal_task_authoring_ci_callback(
             if payload.passed is not None
             else sanitized_review.get("passed", False)
         )
+        pending_review = _is_pending_review(sanitized_review)
+        if pending_review:
+            pkg.score = 0.0
+            pkg.grade = "D"
+            pkg.passed = False
         pkg.status = "COMPLETED"
         pkg.error_message = None
         pkg.reviewed_at = utcnow()
-        pkg.in_public_bank = bool(pkg.passed)
+        pkg.in_public_bank = bool(pkg.passed and not pending_review)
         pkg.checklist_feedback_json = build_checklist_feedback(
             sanitized_review,
             existing_feedback=pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) else None,

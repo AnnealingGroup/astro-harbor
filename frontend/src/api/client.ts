@@ -378,9 +378,11 @@ export interface TaskAuthoringSubmission {
   package_bytes: number;
   package_sha256: string;
   status: string;
-  score: number;
+  score: number | null;
   grade: string;
   passed: boolean;
+  pending_review?: boolean;
+  review_status?: string;
   error_message?: string | null;
   created_at?: string | null;
   reviewed_at?: string | null;
@@ -1026,7 +1028,7 @@ export const api = {
       submissions: TaskAuthoringSubmission[];
     }>("/task-authoring/submissions", undefined, apiKey),
   getTaskAuthoringLeaderboard: (apiKey?: string) =>
-    reqJson<{ count: number; leaderboard: TaskAuthoringSubmission[] }>(
+    reqJson<{ count: number; pending_review_count?: number; leaderboard: TaskAuthoringSubmission[]; pending_review?: TaskAuthoringSubmission[] }>(
       "/task-authoring/leaderboard",
       undefined,
       apiKey

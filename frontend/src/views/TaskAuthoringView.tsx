@@ -56,7 +56,7 @@ export const TaskAuthoringView: React.FC<TaskAuthoringViewProps> = ({ apiKey }) 
         ]);
         if (cancelled) return;
         setSpec(s);
-        setLeaderboard(board.leaderboard || []);
+        setLeaderboard([...(board.leaderboard || []), ...(board.pending_review || [])]);
       } catch (e: any) {
         if (!cancelled) setLoadError(String(e?.message || e || "加载出题赛道信息失败"));
       } finally {
@@ -313,7 +313,7 @@ export const TaskAuthoringView: React.FC<TaskAuthoringViewProps> = ({ apiKey }) 
                 {leaderboard.map((row, idx) => (
                   <tr key={row.id} className="border-b last:border-b-0" style={{ borderColor: "var(--bg-elevated)" }}>
                     <td className="px-3 py-2 font-mono-code" style={{ color: "var(--ink-muted)" }}>
-                      {idx + 1}
+                      {row.pending_review ? "待复核" : idx + 1}
                     </td>
                     <td className="px-3 py-2">
                       <div className="font-medium" style={{ color: "var(--ink-primary)" }}>
@@ -330,10 +330,10 @@ export const TaskAuthoringView: React.FC<TaskAuthoringViewProps> = ({ apiKey }) 
                       {row.target_track}
                     </td>
                     <td className="px-3 py-2 font-mono-code" style={{ color: "var(--ink-primary)" }}>
-                      {Number(row.score || 0).toFixed(1)}
+                      {row.pending_review ? "待复核" : Number(row.score || 0).toFixed(1)}
                     </td>
                     <td className="px-3 py-2 font-mono-code" style={{ color: "var(--ink-secondary)" }}>
-                      {row.grade}
+                      {row.pending_review ? "待复核" : row.grade}
                     </td>
                   </tr>
                 ))}

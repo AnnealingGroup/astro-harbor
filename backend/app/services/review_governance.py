@@ -473,6 +473,27 @@ async def execute_leaderboard_refresh(
     }
 
 
+async def _scheduled_refresh_exists_today(
+    session: AsyncSession, target_h: int, target_m: int, gov_cfg: dict[str, Any]
+) -> bool:
+    """Return True if a scheduled refresh already ran today (Asia/Shanghai), including before restarts."""
+    now_sh = datetime.now(SHANGHAI_TZ)
+    day_start_sh = now_sh.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start_utc_naive = day_start_sh.astimezone(timezone.utc).replace(tzinfo=None)
+    schedule_str = f"{target_h:02d}:{target_m:02d} {gov_cfg.get('daily_refresh_tz', 'Asia/Shanghai')}"
+    existing = (
+        await session.execute(
+            select(LeaderboardRefreshRun.id).where(
+                LeaderboardRefreshRun.trigger_type == "scheduled",
+                LeaderboardRefreshRun.triggered_by == "daily-18:00-scheduler",
+                LeaderboardRefreshRun.schedule_time == schedule_str,
+                LeaderboardRefreshRun.created_at >= day_start_utc_naive,
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    return existing is not None
+
+
 async def daily_leaderboard_refresh_loop(session_factory: Any) -> None:
     """Background asyncio task: triggers daily leaderboard refresh at configured 18:00 Asia/Shanghai."""
     last_run_date: str | None = None
@@ -486,11 +507,15 @@ async def daily_leaderboard_refresh_loop(session_factory: Any) -> None:
                 now_sh = datetime.now(SHANGHAI_TZ)
                 today_key = now_sh.strftime("%Y-%m-%d")
                 if now_sh.hour == target_h and now_sh.minute >= target_m and last_run_date != today_key:
-                    last_run_date = today_key
-                    res = await execute_leaderboard_refresh(
-                        session, trigger_type="scheduled", triggered_by="daily-18:00-scheduler"
-                    )
-                    _logger.info("Scheduled daily leaderboard refresh completed: %s", res)
+                    if await _scheduled_refresh_exists_today(session, target_h, target_m, gov_cfg):
+                        last_run_date = today_key
+                        _logger.info("Scheduled daily leaderboard refresh already ran today (%s); skipping duplicate after restart", today_key)
+                    else:
+                        last_run_date = today_key
+                        res = await execute_leaderboard_refresh(
+                            session, trigger_type="scheduled", triggered_by="daily-18:00-scheduler"
+                        )
+                        _logger.info("Scheduled daily leaderboard refresh completed: %s", res)
         except asyncio.CancelledError:
             break
         except Exception:
