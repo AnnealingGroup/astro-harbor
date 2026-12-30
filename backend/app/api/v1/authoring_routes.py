@@ -669,6 +669,7 @@ async def internal_task_authoring_ci_callback(
     if pkg is None:
         raise HTTPException(status_code=404, detail="Task package submission not found")
 
+    pending_review = False
     if payload.status == "RUNNING":
         if pkg.status in {"QUEUED", "RUNNING"}:
             cur = dict(pkg.review_json) if isinstance(pkg.review_json, dict) else {}
@@ -701,8 +702,10 @@ async def internal_task_authoring_ci_callback(
         )
         pending_review = _is_pending_review(sanitized_review)
         if pending_review:
+            # DB score is NOT NULL; keep 0.0 as a storage placeholder and mark the
+            # row as 待复核. Public/admin/export serializers normalize score to null.
             pkg.score = 0.0
-            pkg.grade = "D"
+            pkg.grade = "待复核"
             pkg.passed = False
         pkg.status = "COMPLETED"
         pkg.error_message = None
@@ -718,4 +721,12 @@ async def internal_task_authoring_ci_callback(
         pkg.reviewed_at = utcnow()
 
     await session.commit()
-    return {"ok": True, "package_id": pkg.id, "status": pkg.status, "score": pkg.score, "grade": pkg.grade}
+    return {
+        "ok": True,
+        "package_id": pkg.id,
+        "status": pkg.status,
+        "score": pkg.score,
+        "grade": pkg.grade,
+        "pending_review": pending_review,
+        "review_status": "pending_review" if pending_review else "settled",
+    }

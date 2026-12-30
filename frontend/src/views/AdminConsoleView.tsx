@@ -1669,7 +1669,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 {overview?.author_submissions_total ?? "—"}
               </div>
               <div className="sw-mono mt-2 text-[11.5px]" style={{ color: "var(--sw-muted)" }}>
-                通过 {overview?.author_passed_total ?? 0} · 均分 {(overview?.author_avg_score ?? 0).toFixed(1)}
+                通过 {overview?.author_passed_total ?? 0}
+                {(overview?.author_pending_review_total ?? 0) > 0
+                  ? ` · 待复核 ${overview?.author_pending_review_total}`
+                  : ""}
+                {" · "}均分 {(overview?.author_avg_score ?? 0).toFixed(1)}
               </div>
             </div>
 
@@ -1773,6 +1777,11 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     );
                   })}
                 </div>
+                {(overview.author_pending_review_total ?? 0) > 0 && (
+                  <div className="sw-mono text-[11px]" style={{ color: "var(--sw-dim)" }}>
+                    另有 {overview.author_pending_review_total} 条待复核（评审中，不计入 D 等级与均分）
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1918,7 +1927,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       void loadAuthorOnly(1);
                     }
                   }}
-                  placeholder="等级 (S/A/B/C)"
+                  placeholder="等级 (S/A/B/C/D/待复核)"
                   className="sw-input w-28 !py-1.5"
                 />
                 <button
@@ -2115,7 +2124,8 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                   </tr>
                 ) : (
                   authorRows.map((row) => {
-                    const badge = statusBadgeStyle(row.status);
+                    const pendingReview = row.pending_review === true || row.grade === "待复核";
+                    const badge = statusBadgeStyle(pendingReview ? "REVIEWING" : row.status);
                     return (
                       <tr key={row.id}>
                         <td className="sw-mono font-medium">#{row.id}</td>
@@ -2132,21 +2142,27 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             style={{ backgroundColor: badge.bg, color: badge.color }}
                           >
                             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: badge.dot }} />
-                            <span>{row.status}</span>
+                            <span>{pendingReview ? "待复核" : row.status}</span>
                           </span>
                         </td>
                         <td className="sw-mono font-medium">
-                          {row.score !== null && row.score !== undefined ? row.score.toFixed(1) : "—"}
-                          {row.grade ? ` (${row.grade})` : ""}
-                          {row.passed === true ? (
-                            <span className="ml-1" style={{ color: "var(--sw-ok)" }}>
-                              ✓
-                            </span>
-                          ) : row.passed === false ? (
-                            <span className="ml-1" style={{ color: "var(--sw-danger)" }}>
-                              ✗
-                            </span>
-                          ) : null}
+                          {pendingReview ? (
+                            <span style={{ color: "var(--sw-gold)" }}>待复核</span>
+                          ) : (
+                            <>
+                              {row.score !== null && row.score !== undefined ? row.score.toFixed(1) : "—"}
+                              {row.grade ? ` (${row.grade})` : ""}
+                              {row.passed === true ? (
+                                <span className="ml-1" style={{ color: "var(--sw-ok)" }}>
+                                  ✓
+                                </span>
+                              ) : row.passed === false ? (
+                                <span className="ml-1" style={{ color: "var(--sw-danger)" }}>
+                                  ✗
+                                </span>
+                              ) : null}
+                            </>
+                          )}
                         </td>
                         <td className="sw-mono text-[11.5px]" style={{ color: "var(--sw-dim)" }}>
                           {formatTime(row.created_at)}
@@ -3873,7 +3889,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           综合结论：{rev.summary || "暂无摘要"}
                         </span>
                         <span className="sw-mono font-medium" style={{ color: "var(--sw-gold)" }}>
-                          {inspectingAuthor.score?.toFixed(1) ?? "—"} 分 ({inspectingAuthor.grade || "—"})
+                          {inspectingAuthor.pending_review || inspectingAuthor.grade === "待复核"
+                            ? "待复核"
+                            : `${inspectingAuthor.score?.toFixed(1) ?? "—"} 分 (${inspectingAuthor.grade || "—"})`}
                         </span>
                       </div>
                       {stages.length > 0 && (

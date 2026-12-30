@@ -522,6 +522,7 @@ export interface AdminOverview {
   solve_by_track?: Record<string, AdminTrackStats>;
   solve_by_status?: Record<string, number>;
   author_passed_total?: number;
+  author_pending_review_total?: number;
   author_avg_score?: number;
   author_by_grade?: Record<string, number>;
   author_by_status?: Record<string, number>;
@@ -642,6 +643,8 @@ export interface AdminAuthorSubmission {
   score?: number | null;
   grade?: string | null;
   passed?: boolean | null;
+  pending_review?: boolean;
+  review_status?: string;
   review?: Record<string, unknown> | null;
   created_at: string;
   reviewed_at?: string | null;

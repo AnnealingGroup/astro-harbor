@@ -46,6 +46,7 @@ from backend.app.services.connect_auth import (
     sign_pkce_cookie,
     verify_pkce_cookie,
 )
+from backend.app.api.v1.authoring_routes import _is_pending_review
 from backend.app.config import settings
 from backend.app.db.models import (
     ApiKey,
@@ -1527,9 +1528,10 @@ async def list_my_team_submissions(
                 "task_slug": p.task_slug,
                 "target_track": p.target_track,
                 "status": p.status,
-                "score": p.score,
-                "grade": p.grade,
-                "passed": p.passed,
+                "score": None if _is_pending_review(p.review_json) else p.score,
+                "grade": "待复核" if _is_pending_review(p.review_json) else p.grade,
+                "passed": False if _is_pending_review(p.review_json) else p.passed,
+                "pending_review": _is_pending_review(p.review_json),
                 "created_at": iso_beijing(p.created_at),
             }
             for p in author_rows

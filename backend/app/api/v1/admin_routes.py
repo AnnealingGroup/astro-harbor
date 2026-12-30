@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from annealing_connect import ConnectAPIError, ConnectNotConfiguredError, ConnectUpstreamError
 
-from backend.app.api.v1.authoring_routes import run_task_package_review
+from backend.app.api.v1.authoring_routes import _is_pending_review, run_task_package_review
 from backend.app.api.v1.deps import get_current_user
 from backend.app.config import settings
 from backend.app.db.models import (
@@ -536,16 +536,28 @@ async def admin_overview(
     # Author analytics by grade & status
     author_rows = (
         await session.execute(
-            select(TaskPackageSubmission.status, TaskPackageSubmission.grade, TaskPackageSubmission.score, TaskPackageSubmission.passed)
+            select(
+                TaskPackageSubmission.status,
+                TaskPackageSubmission.grade,
+                TaskPackageSubmission.score,
+                TaskPackageSubmission.passed,
+                TaskPackageSubmission.review_json,
+            )
         )
     ).all()
     author_by_grade: dict[str, int] = {"S": 0, "A": 0, "B": 0, "C": 0, "D": 0}
     author_by_status: dict[str, int] = {}
     author_passed_total = 0
+    author_pending_review_total = 0
     author_scores: list[float] = []
-    for st, gr, sc, passed in author_rows:
+    for st, gr, sc, passed, review_json in author_rows:
         skey = st or "UNKNOWN"
         author_by_status[skey] = author_by_status.get(skey, 0) + 1
+        if _is_pending_review(review_json):
+            # Pending review is not a failed grade / 0 score; keep it out of D,
+            # pass rate, and average score analytics.
+            author_pending_review_total += 1
+            continue
         if gr:
             gkey = str(gr).upper()
             author_by_grade[gkey] = author_by_grade.get(gkey, 0) + 1
@@ -573,6 +585,7 @@ async def admin_overview(
         "solve_by_track": solve_by_track,
         "solve_by_status": solve_by_status,
         "author_passed_total": author_passed_total,
+        "author_pending_review_total": author_pending_review_total,
         "author_avg_score": round(sum(author_scores) / len(author_scores), 2) if author_scores else 0.0,
         "author_by_grade": author_by_grade,
         "author_by_status": author_by_status,
@@ -737,6 +750,8 @@ async def admin_list_author_submissions(
         where_clauses.append(TaskPackageSubmission.target_track == target_track.strip())
     if passed is not None:
         where_clauses.append(TaskPackageSubmission.passed == passed)
+        if passed is False:
+            where_clauses.append(TaskPackageSubmission.grade != "待复核")
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conds = [
@@ -761,27 +776,31 @@ async def admin_list_author_submissions(
     else:
         rows = (await session.execute(stmt.offset(offset).limit(limit))).all()
 
-    items = [
-        {
-            "id": r.id,
-            "user_id": r.user_id,
-            "user_handle": u_handle,
-            "user_display_name": u_name,
-            "title": r.title,
-            "task_slug": r.task_slug,
-            "target_track": r.target_track,
-            "package_filename": r.package_filename,
-            "package_bytes": r.package_bytes,
-            "status": r.status,
-            "score": r.score,
-            "grade": r.grade,
-            "passed": r.passed,
-            "review": r.review_json,
-            "created_at": iso_beijing(r.created_at),
-            "reviewed_at": iso_beijing(r.reviewed_at),
-        }
-        for r, u_handle, u_name in rows
-    ]
+    items = []
+    for r, u_handle, u_name in rows:
+        pending_review = _is_pending_review(r.review_json)
+        items.append(
+            {
+                "id": r.id,
+                "user_id": r.user_id,
+                "user_handle": u_handle,
+                "user_display_name": u_name,
+                "title": r.title,
+                "task_slug": r.task_slug,
+                "target_track": r.target_track,
+                "package_filename": r.package_filename,
+                "package_bytes": r.package_bytes,
+                "status": r.status,
+                "score": None if pending_review else r.score,
+                "grade": "待复核" if pending_review else r.grade,
+                "passed": False if pending_review else r.passed,
+                "pending_review": pending_review,
+                "review_status": "pending_review" if pending_review else "settled",
+                "review": r.review_json,
+                "created_at": iso_beijing(r.created_at),
+                "reviewed_at": iso_beijing(r.reviewed_at),
+            }
+        )
     if page is not None:
         return {
             "items": items,
@@ -1680,6 +1699,7 @@ async def admin_export_dataset(
         ).all()
         for r, handle in res:
             tinfo = team_map.get(r.user_id)
+            pending_review = _is_pending_review(r.review_json)
             rows.append({
                 "id": r.id,
                 "user_handle": handle or f"uid:{r.user_id}",
@@ -1688,9 +1708,9 @@ async def admin_export_dataset(
                 "task_slug": r.task_slug,
                 "target_track": r.target_track,
                 "status": r.status,
-                "score": r.score,
-                "grade": r.grade,
-                "passed": r.passed,
+                "score": None if pending_review else r.score,
+                "grade": "待复核" if pending_review else r.grade,
+                "passed": False if pending_review else r.passed,
                 "package_filename": r.package_filename,
                 "created_at": iso_beijing(r.created_at),
                 "reviewed_at": iso_beijing(r.reviewed_at) or "",

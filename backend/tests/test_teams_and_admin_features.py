@@ -257,3 +257,178 @@ async def test_team_lifecycle_shared_leaderboard_and_admin_features(
             assert r.status_code == 200
             assert r.json()["dataset"] == "submissions"
             assert r.json()["count"] >= 2
+
+
+@pytest.mark.asyncio
+async def test_pending_review_is_not_rendered_or_counted_as_zero_grade_d(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pending-review packages must surface as 待复核, not 0.0 / D / ✗, in admin and public APIs."""
+    test_db = tmp_path / "test_pending_review.db"
+    db_sess.configure_database(f"sqlite+aiosqlite:///{test_db}")
+    connect_auth.clear_connect_caches()
+
+    monkeypatch.setattr(settings, "oidc_client_secret", "")
+    monkeypatch.setattr(settings, "admin_api_key", "")
+    monkeypatch.setattr(settings, "internal_ci_token", "test-ci-token")
+
+    async with lifespan(app):
+        author_id = await _seed_user_with_session(
+            handle="pending_author",
+            display_name="Pending Author",
+            email="pending@astro.test",
+            raw_session="sess_pending_author",
+        )
+        await _seed_user_with_session(
+            handle="admin_pending",
+            display_name="Pending Admin",
+            email="admin-pending@astro.test",
+            role="admin",
+            raw_session="sess_admin_pending",
+        )
+        admin_cookie = {settings.session_cookie_name: "sess_admin_pending"}
+
+        pending_review = {
+            "pending_review": True,
+            "review_status": "pending_review",
+            "score": None,
+            "grade": "待复核",
+            "passed": False,
+            "scientific_review": {"S": None, "verdict": "待复核", "dual_status": "review"},
+        }
+        async with db_sess.AsyncSessionLocal() as session:
+            pending_pkg = TaskPackageSubmission(
+                user_id=author_id,
+                title="Pending package",
+                task_slug="pending-pkg",
+                target_track="new-track",
+                package_filename="pending.zip",
+                package_uri="/tmp/pending.zip",
+                package_sha256="a" * 64,
+                status="COMPLETED",
+                score=0.0,
+                grade="待复核",
+                passed=False,
+                review_json=pending_review,
+            )
+            settled_d = TaskPackageSubmission(
+                user_id=author_id,
+                title="Settled D package",
+                task_slug="settled-d",
+                target_track="new-track",
+                package_filename="settled-d.zip",
+                package_uri="/tmp/settled-d.zip",
+                package_sha256="b" * 64,
+                status="COMPLETED",
+                score=55.0,
+                grade="D",
+                passed=False,
+                review_json={"score": 55.0, "grade": "D", "passed": False, "scientific_review": {"S": 55.0}},
+            )
+            settled_b = TaskPackageSubmission(
+                user_id=author_id,
+                title="Settled B package",
+                task_slug="settled-b",
+                target_track="new-track",
+                package_filename="settled-b.zip",
+                package_uri="/tmp/settled-b.zip",
+                package_sha256="c" * 64,
+                status="COMPLETED",
+                score=75.0,
+                grade="B",
+                passed=True,
+                review_json={"score": 75.0, "grade": "B", "passed": True, "scientific_review": {"S": 75.0}},
+            )
+            session.add_all([pending_pkg, settled_d, settled_b])
+            await session.commit()
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            r = await client.get("/api/v1/admin/overview", cookies=admin_cookie)
+            assert r.status_code == 200, r.text
+            ov = r.json()
+            assert ov["author_pending_review_total"] == 1
+            assert ov["author_by_grade"]["D"] == 1
+            assert ov["author_by_grade"]["B"] == 1
+            assert ov["author_passed_total"] == 1
+            assert ov["author_avg_score"] == 65.0
+
+            r = await client.get("/api/v1/admin/task-authoring/submissions?page=1&page_size=10", cookies=admin_cookie)
+            assert r.status_code == 200, r.text
+            by_slug = {row["task_slug"]: row for row in r.json()["items"]}
+            assert by_slug["pending-pkg"]["pending_review"] is True
+            assert by_slug["pending-pkg"]["score"] is None
+            assert by_slug["pending-pkg"]["grade"] == "待复核"
+            assert by_slug["pending-pkg"]["passed"] is False
+            assert by_slug["settled-d"]["pending_review"] is False
+            assert by_slug["settled-d"]["score"] == 55.0
+
+            r = await client.get(
+                "/api/v1/admin/task-authoring/submissions?grade=待复核&page=1&page_size=10",
+                cookies=admin_cookie,
+            )
+            assert r.status_code == 200
+            assert [row["task_slug"] for row in r.json()["items"]] == ["pending-pkg"]
+
+            r = await client.get(
+                "/api/v1/admin/task-authoring/submissions?passed=false&page=1&page_size=10",
+                cookies=admin_cookie,
+            )
+            assert r.status_code == 200
+            assert [row["task_slug"] for row in r.json()["items"]] == ["settled-d"]
+
+            r = await client.get("/api/v1/admin/export/author?fmt=json", cookies=admin_cookie)
+            assert r.status_code == 200, r.text
+            export_by_slug = {row["task_slug"]: row for row in r.json()["items"]}
+            assert export_by_slug["pending-pkg"]["score"] is None
+            assert export_by_slug["pending-pkg"]["grade"] == "待复核"
+
+            r = await client.get("/api/v1/task-authoring/leaderboard")
+            assert r.status_code == 200, r.text
+            board = r.json()
+            assert board["pending_review_count"] >= 1
+            pending_rows = {row["task_slug"]: row for row in board["pending_review"]}
+            assert pending_rows["pending-pkg"]["pending_review"] is True
+            assert pending_rows["pending-pkg"]["score"] is None
+            assert pending_rows["pending-pkg"]["grade"] == "待复核"
+            assert all(row["task_slug"] != "pending-pkg" for row in board["leaderboard"])
+
+            # CI callback keeps pending rows labeled 待复核 in storage instead of D
+            async with db_sess.AsyncSessionLocal() as session:
+                queued_pkg = TaskPackageSubmission(
+                    user_id=author_id,
+                    title="Callback pending package",
+                    task_slug="callback-pending",
+                    target_track="new-track",
+                    package_filename="callback.zip",
+                    package_uri="/tmp/callback.zip",
+                    package_sha256="d" * 64,
+                    status="QUEUED",
+                )
+                session.add(queued_pkg)
+                await session.commit()
+                queued_id = queued_pkg.id
+            r = await client.post(
+                "/api/v1/internal/task-authoring/ci-callback",
+                headers={"Authorization": "Bearer test-ci-token"},
+                json={
+                    "package_id": queued_id,
+                    "status": "COMPLETED",
+                    "score": None,
+                    "grade": "待复核",
+                    "passed": False,
+                    "review": pending_review,
+                },
+            )
+            assert r.status_code == 200, r.text
+            cb = r.json()
+            assert cb["pending_review"] is True
+            assert cb["grade"] == "待复核"
+            async with db_sess.AsyncSessionLocal() as session:
+                stored = await session.get(TaskPackageSubmission, queued_id)
+                assert stored is not None
+                assert stored.status == "COMPLETED"
+                assert stored.grade == "待复核"
+                assert stored.passed is False
+                assert stored.score == 0.0
+                assert stored.in_public_bank is False
