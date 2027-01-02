@@ -10,7 +10,7 @@ function create(judge){
     decision:{code:'',reason:'',remaining:'',next:'',irreparable:''}};
   if(judge!==undefined){
     if(!filled(judge))throw Error('请提供匿名评委编号。');
-    e.judge={id:judge,independent:false,blind:'unknown',conflict:'unknown'};
+    e.judge={id:judge,independent:false,blind:'unknown',conflict:'unknown',kind:'unknown',family:'',authorRelation:'unknown'};
   }
   return e;
 }
@@ -65,7 +65,7 @@ function collect(s,ids){
     if(!ids.includes(item))throw Error('证据必须归入已有 Q、T 分项或 V1–V5。请核对 '+item);
     result[item]=(Array.isArray(rows)?rows:[rows]).map(row=>{
       if(!row||!valid(states,row.state)||!filled(row.evidence))throw Error(item+' 需要核查状态和具体证据。');
-      return {state:row.state,evidence:row.evidence.trim()};
+      return {state:row.state,evidence:row.evidence.trim(),...(row.check!==undefined?{check:row.check}:{})};
     });
   }
   return result;
@@ -121,7 +121,7 @@ function assess(s,a,graph){
   graph??=dependencies(e.dependencies);
   if(![d.reason,d.remaining,d.next].every(v=>typeof v==='string')||(d.code!==''&&!valid(decisions,d.code)))
     throw Error('编辑决定须为 R0 至 R4 或留空。');
-  const waiting=[],issues=[];
+  const waiting=[...(a.contest?.waiting||[])],issues=[];
   if(!filled(s.paper)||!filled(s.version))waiting.push('补稿件代号与原稿版本');
   for(const [item,rows] of Object.entries(a.evidence)){
     if(/^[A-F]/.test(item)&&rows.some(r=>r.state==='issue'))issues.push(item);
@@ -138,6 +138,9 @@ function assess(s,a,graph){
     if(j.conflict!=='clear')waiting.push('评委利益冲突待处理');
     if(!j.independent)waiting.push('未确认独立提交');
     if(j.blind==='unknown')waiting.push('尚未记录盲评范围');
+    if(!require('./evidence.js').scope(s))waiting.push('补本版正文、附件、代码与数据核查范围');
+    const missing=[...a.result.rows,...(a.dual?.rows||[])].filter(row=>row.points!==null&&!a.evidence[row.id]?.length);
+    if(missing.length)waiting.push('已评分项需补原文依据 '+missing.map(r=>r.id).join('、'));
   }
   if(s.partial||s.internal)waiting.push('评阅范围不完整');
   if(a.blocked.length)waiting.push('关键项未解决 '+a.blocked.join('、'));

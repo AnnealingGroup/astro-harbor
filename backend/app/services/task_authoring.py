@@ -930,11 +930,11 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
                 {"id": "L2", "name": _STAGE_NAMES["L2"], "points": 30, "checks": "Dockerfile 基线固定与防泄漏、shell 语法、reward 输出、无联网命令"},
                 {"id": "L3", "name": _STAGE_NAMES["L3"], "points": 15, "checks": "metadata 完整、数据文件、solve/test 入口、包体积与文件数"},
                 {"id": "L4", "name": "隔离容器验证", "points": None, "checks": "独立容器内构建镜像并执行 oracle（期望 reward=1）与 nop（期望 reward=0）双冒烟"},
-                {"id": "L5", "name": "科学评审与查重", "points": None, "checks": "基于 paper.pdf / paper.md 进行去重检测与 astro-paper-review（Q/T/S 评分、V1–V5 否决、R0–R4 修订建议）"},
+                {"id": "L5", "name": "科学评审与查重", "points": None, "checks": "基于 paper.pdf / paper.md 先核实核心硬伤和 V1–V5。退回或待核不计分，通过后才评 Q/T/S 和修订建议"},
             ],
             "grades": {"S": ">=90 且关键项通过", "A": ">=80", "B": ">=70", "C": ">=60", "D": "<60 或关键项失败"},
             "critical_checks": [cid for cid, _, _, _, crit in CHECK_LABELS if crit],
-            "scientific_review_pipeline": "astro-paper-review (Q /100 论文与赛题质量 + T /100 科学品味 + S 综合推荐分, V1-V5 否决检查, R0-R4 修订建议)",
+            "scientific_review_pipeline": "astro-paper-review，先无分初筛，再评 Q 与出题 T，综合分 S 经独立裁决后发布",
         },
         "gaia_cli": {
             "version": "0.2.1",

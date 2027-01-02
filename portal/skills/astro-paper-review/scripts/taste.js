@@ -41,6 +41,7 @@ function checkReview(s,complete){
 }
 
 function combine(q,values,{partial=false,internal=false,pending=false,review={state:'none'}}={}){
+  if(['desk_reject','screen_pending'].includes(q.status))return {Q:null,T:null,S:null,rawS:null,cap:null,rows:[],status:q.status,verdict:q.verdict};
   const pts=parse(values);
   const rows=pts.map((v,i)=>({id:ids[i],max:maxima[i],points:v==='U'?null:v}));
   const known=rows.filter(r=>r.points!==null);
@@ -55,6 +56,8 @@ function combine(q,values,{partial=false,internal=false,pending=false,review={st
   if(q.total===null||T===null)return result;
   // Use integer tenths for exact half-up rounding, including half-way cases.
   result.rawS=Math.round(Math.round(q.total*10)*(100+T)/200)/10;
+  // Local slopes of the uncapped, unrounded formula. Not an empirical calibration.
+  result.sensitivity={perQ:(100+T)/200,perT:q.total/200};
   result.cap=review.state==='confirmed'?59:null;
   result.S=Math.min(result.rawS,result.cap??100);
   result.status=q.status==='graded'?(internal?'internal':result.cap!==null?'limited':'scored'):q.status;

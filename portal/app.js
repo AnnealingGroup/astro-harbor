@@ -3759,21 +3759,22 @@ python verify.py --data-dir ./data --out-json ./out.json
 
       const authorList = (auData && Array.isArray(auData.leaderboard)) ? auData.leaderboard : [];
       const pendingList = (auData && Array.isArray(auData.pending_review)) ? auData.pending_review : [];
-      if ((authorList.length || pendingList.length) && DATA.starboard && DATA.starboard.open) {
-        const authoredRows = [...authorList, ...pendingList].map((item, idx) => {
+      if (auData && Array.isArray(auData.leaderboard) && DATA.starboard && DATA.starboard.open) {
+        const authoredRows = authorList.filter((row) => row.rankable !== false && !row.pending_review).map((item, idx) => {
           const pending = Boolean(item.pending_review) || item.review_status === "pending_review" || item.grade === "待复核";
           return {
             rank: pending ? "待复核" : String(idx + 1).padStart(2, "0"),
             ranked: !pending,
+            authoring: true,
             submission_id: item.task_slug || `TASK-${item.id}`,
             team: (item.author && (item.author.display_name || item.author.handle)) || "Author",
             author_team: (item.author && (item.author.display_name || item.author.handle)) || "Author",
             plain_title_zh: item.title || item.task_slug,
             sub: item.title || item.task_slug,
             subEn: item.title || item.task_slug,
-            verdict_label_zh: pending ? "待复核" : `Harbor 出题审核 · ${item.grade || "PASS"} 级`,
-            c1: pending ? "待复核" : `Harbor · Grade ${item.grade || "PASS"}`,
-            c1En: pending ? "Pending review" : `Harbor · Grade ${item.grade || "PASS"}`,
+            verdict_label_zh: pending ? "待复核" : `Harbor 出题审核 · ${item.grade || "未定级"}`,
+            c1: pending ? "待复核" : `Harbor · Grade ${item.grade || "—"}`,
+            c1En: pending ? "Pending review" : `Harbor · Grade ${item.grade || "—"}`,
             reviews_label_zh: pending ? "待复核" : (item.passed ? "L0–L3/L5 审核通过" : "待修订"),
             c2: pending ? "待复核" : (item.passed ? "已通过" : "待修订"),
             c2En: pending ? "Pending review" : (item.passed ? "Passed" : "Pending"),
@@ -3783,7 +3784,10 @@ python verify.py --data-dir ./data --out-json ./out.json
             review_status: pending ? "pending_review" : "settled"
           };
         });
-        const existingOpen = (DATA.starboard.open.rows || []).filter((r) => !authoredRows.some((a) => a.submission_id === r.submission_id));
+        const currentTasks = new Set([...authorList, ...pendingList, ...(auData.provisional || [])]
+          .map((item) => item.task_slug || "TASK-" + item.id));
+        const existingOpen = (DATA.starboard.open.rows || [])
+          .filter((r) => !r.authoring && !currentTasks.has(r.submission_id));
         const mergedOpen = [...authoredRows, ...existingOpen];
         let rk = 0;
         DATA.starboard.open.rows = mergedOpen.map((r) => {

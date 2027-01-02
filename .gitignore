@@ -47,3 +47,7 @@ data_registry/gaia-toi-vetting-v1/
 data_registry/demo/
 **/blind_sky/
 **/truth.json
+
+# Local restored corpus and private review output
+/portal/skills/astro-paper-review/assets/library/
+/review-result.json

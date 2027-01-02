@@ -56,7 +56,7 @@ export const TaskAuthoringView: React.FC<TaskAuthoringViewProps> = ({ apiKey }) 
         ]);
         if (cancelled) return;
         setSpec(s);
-        setLeaderboard([...(board.leaderboard || []), ...(board.pending_review || [])]);
+        setLeaderboard(board.leaderboard || []);
       } catch (e: any) {
         if (!cancelled) setLoadError(String(e?.message || e || "加载出题赛道信息失败"));
       } finally {
@@ -330,10 +330,10 @@ export const TaskAuthoringView: React.FC<TaskAuthoringViewProps> = ({ apiKey }) 
                       {row.target_track}
                     </td>
                     <td className="px-3 py-2 font-mono-code" style={{ color: "var(--ink-primary)" }}>
-                      {row.pending_review ? "待复核" : Number(row.score || 0).toFixed(1)}
+                      {row.pending_review ? "待复核" : row.score?.toFixed(1) ?? "—"}
                     </td>
                     <td className="px-3 py-2 font-mono-code" style={{ color: "var(--ink-secondary)" }}>
-                      {row.pending_review ? "待复核" : row.grade}
+                      {row.pending_review ? "待复核" : row.grade || "—"}
                     </td>
                   </tr>
                 ))}

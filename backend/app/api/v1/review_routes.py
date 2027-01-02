@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.services.authoring_outcome import bank_eligible, outcome
 from backend.app.api.v1.admin_routes import AdminPrincipal, require_admin_permission
 from backend.app.api.v1.authoring_routes import _serialize_package, run_task_package_review
 from backend.app.api.v1.deps import get_current_user, get_optional_user
@@ -283,6 +284,8 @@ async def list_public_task_bank(
     team_map = await get_team_map_for_users(session)
     items = []
     for pkg, author in rows:
+        if not bank_eligible(pkg):
+            continue
         item = _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
         item["review_stats"] = review_stats.get(pkg.id, {"total": 0, "open": 0, "accepted": 0, "rejected": 0})
         item["bundle_url"] = f"/api/v1/task-authoring/bank/{pkg.id}/bundle"
@@ -297,7 +300,7 @@ async def download_public_bank_bundle(
 ) -> FileResponse:
     """Public download of a Stage-2-passed task bundle (solution + evaluator + paper) for community peer review."""
     pkg = await session.get(TaskPackageSubmission, package_id)
-    if pkg is None or not (pkg.in_public_bank or (pkg.status == "COMPLETED" and pkg.passed)):
+    if pkg is None or not bank_eligible(pkg):
         raise HTTPException(status_code=404, detail="Task not found in public task bank")
     path = Path(pkg.package_uri)
     if not path.is_file():
@@ -352,7 +355,7 @@ async def create_task_community_review(
     pkg = await session.get(TaskPackageSubmission, package_id)
     if pkg is None:
         raise HTTPException(status_code=404, detail="Target task submission not found")
-    if not (pkg.in_public_bank or (pkg.status == "COMPLETED" and pkg.passed)):
+    if not bank_eligible(pkg):
         raise HTTPException(status_code=400, detail="Only tasks that passed Stage 2 (public task bank) accept community review")
 
     gov_cfg, _, _, _ = await get_governance_config(session)
@@ -688,10 +691,14 @@ async def admin_adjudicate_review(
         rev.triggered_patch_code = patch_code
 
         if pkg is not None and penalty > 0:
+            if outcome(pkg.status, pkg.review_json) != "settled":
+                raise HTTPException(status_code=409, detail="Wait for a scientific decision before penalties")
             pkg.score_penalty_total = round(float(pkg.score_penalty_total or 0.0) + penalty, 2)
             pkg.score = round(max(0.0, float(pkg.score or 0.0) - penalty), 2)
-            # Re-grade after penalty
-            if pkg.score >= 90:
+            # Legacy grade thresholds do not apply to the new scientific S scale.
+            if (pkg.review_json or {}).get("schema_version") == "3.0":
+                pkg.grade = ""
+            elif pkg.score >= 90:
                 pkg.grade = "S"
             elif pkg.score >= 80:
                 pkg.grade = "A"

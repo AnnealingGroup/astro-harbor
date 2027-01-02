@@ -190,3 +190,11 @@ gaia-platform/
   <br />
   <a href="https://gaia.tashan.ac.cn"><b>立即前往星语平台开始探索 ›</b></a>
 </div>
+
+## 出题评审与前置拒审
+
+出题包通过工程预检后，由独立的评审服务执行科学初筛。[本地评分说明](portal/skills/astro-paper-review/SKILL.md) 与 [下载包](portal/skills/astro-paper-review.zip) 使用相同的规则和离线表头。只有已结算且可排名的科学分进入作品榜。旧库的数值占位字段不得直接展示。API 使用 `review_status`、`review_label` 和 `rankable`，队列、评审、失败、初筛退回、初筛待核、待复核及暂列均无正式分。`COMPLETED` 仅指后台作业已结束。裁决后仍保留未校准的 S 等级为空。
+
+发布顺序为先更新平台，再切换支持 `schema_version=3.0` 的评审服务。已有旧版已结算成绩沿用原口径。重评须重新核对提交版本，切换版本不会自动给历史稿件补票。
+
+[维护资料与本地评测](maintenance/README.md) 提供独立运行的评审代码、两条赛道的合成开发数据和 91 份离线原文及检索文本。下载整个仓库可离线恢复全文库，单独下载的 Skill ZIP 保持轻量。

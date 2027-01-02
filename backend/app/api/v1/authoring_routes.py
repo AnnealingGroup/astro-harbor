@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.services.authoring_outcome import WAITING, bank_eligible, outcome, result_fields, visible_review
 from backend.app.api.v1.deps import get_current_user, get_optional_user, require_connect_permission
 from backend.app.config import settings
 from backend.app.db import session as db_session
@@ -78,26 +79,7 @@ def _iso(dt: datetime | None) -> str | None:
 
 
 def _is_pending_review(review: dict[str, Any] | None) -> bool:
-    """True when L5 completed without an official S because editorial review is pending."""
-    if not isinstance(review, dict):
-        return False
-    if review.get("pending_review") is True or review.get("review_status") == "pending_review":
-        return True
-    sci = review.get("scientific_review")
-    if not isinstance(sci, dict):
-        return False
-    if sci.get("S") is not None or sci.get("rawS") is not None:
-        return False
-    verdict = str(sci.get("verdict") or "")
-    dual_status = str(sci.get("dual_status") or "").lower()
-    panel_status = str((sci.get("panel") or {}).get("status") or "")
-    return (
-        dual_status in {"review", "partial"}
-        or "待复核" in verdict
-        or "材料不足" in verdict
-        or "待复核" in panel_status
-        or "需复核" in panel_status
-    )
+    return outcome("COMPLETED", review) in WAITING
 
 
 def _serialize_package(
@@ -109,7 +91,12 @@ def _serialize_package(
     team_info: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     raw_review = pkg.review_json if isinstance(pkg.review_json, dict) else {}
-    review = {k: v for k, v in raw_review.items() if not str(k).startswith("_")}
+    internal = bool(viewer and viewer.role in {"admin", "expert"})
+    review = visible_review(pkg, internal=internal)
+    if not internal and not (viewer and viewer.id == pkg.user_id):
+        sci_public = review.get("scientific_review")
+        if isinstance(sci_public, dict):
+            sci_public.pop("screening", None)
     if include_review:
         review_payload: dict[str, Any] = review
     else:
@@ -135,14 +122,8 @@ def _serialize_package(
         }
         sci = review.get("scientific_review")
         if isinstance(sci, dict):
-            review_payload["scientific_review"] = {
-                "scores": sci.get("scores"),
-                "revision_level": sci.get("revision_level"),
-                "veto_check": sci.get("veto_check"),
-                "summary": sci.get("summary"),
-            }
-    pending_review = _is_pending_review(raw_review)
-    in_bank = bool(pkg.in_public_bank or (pkg.status == "COMPLETED" and pkg.passed))
+            review_payload["scientific_review"] = {key: sci.get(key) for key in ("status", "summary")}
+    in_bank = bank_eligible(pkg)
     can_download = bool(in_bank or (viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"})))
     checklist = pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) and pkg.checklist_feedback_json else build_checklist_feedback(raw_review)
     return {
@@ -164,16 +145,12 @@ def _serialize_package(
         "package_bytes": pkg.package_bytes,
         "package_sha256": pkg.package_sha256,
         "status": pkg.status,
-        "score": None if pending_review else round(float(pkg.score or 0.0), 2),
-        "grade": "待复核" if pending_review else pkg.grade,
-        "passed": False if pending_review else bool(pkg.passed),
-        "pending_review": pending_review,
-        "review_status": "pending_review" if pending_review else "settled",
+        **result_fields(pkg),
         "parent_submission_id": pkg.parent_submission_id,
         "version_tag": pkg.version_tag or "v1",
         "tags": pkg.tags_json if isinstance(pkg.tags_json, list) else [],
         "dedup": pkg.dedup_json if isinstance(pkg.dedup_json, dict) else None,
-        "checklist_feedback": checklist,
+        "checklist_feedback": checklist if in_bank or internal else [],
         "in_public_bank": in_bank,
         "effective_submission": bool(pkg.effective_submission if pkg.effective_submission is not None else True),
         "score_penalty_total": round(float(pkg.score_penalty_total or 0.0), 2),
@@ -203,6 +180,7 @@ async def run_task_package_review(package_id: int, *, force: bool = False) -> No
         if not force and pkg.status == "RUNNING" and existing_review.get("_internal_ci_dispatched"):
             return
         pkg.status = "RUNNING"
+        pkg.in_public_bank = False
         pkg.error_message = None
         await session.commit()
         try:
@@ -242,10 +220,12 @@ async def run_task_package_review(package_id: int, *, force: bool = False) -> No
                 pkg.status = "RUNNING"
                 pkg.error_message = None
             else:
+                # A local static check cannot issue a scientific result.
+                review["gate_score"] = review.get("score")
+                review.update(score=None, grade=None, passed=False, rankable=False,
+                              review_status="provisional" if review.get("critical_ok") else "gate_failed")
                 pkg.review_json = review
-                pkg.score = float(review.get("score") or 0.0)
-                pkg.grade = str(review.get("grade") or "D")
-                pkg.passed = bool(review.get("passed"))
+                pkg.score, pkg.grade, pkg.passed = 0.0, "", False
                 pkg.status = "COMPLETED"
                 pkg.error_message = None
                 pkg.reviewed_at = utcnow()
@@ -506,11 +486,11 @@ async def task_authoring_leaderboard(
             .join(User, User.id == TaskPackageSubmission.user_id, isouter=True)
             .where(TaskPackageSubmission.status == "COMPLETED")
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
-            .limit(500)
         )
     ).all()
-    ranked_rows = [(pkg, author) for pkg, author in rows if not _is_pending_review(pkg.review_json)]
+    ranked_rows = [(pkg, author) for pkg, author in rows if outcome(pkg.status, pkg.review_json) == "settled"]
     pending_rows = [(pkg, author) for pkg, author in rows if _is_pending_review(pkg.review_json)]
+    provisional_rows = [(pkg, author) for pkg, author in rows if outcome(pkg.status, pkg.review_json) == "provisional"]
 
     def _dedup_rows(items: list[tuple[TaskPackageSubmission, User]]) -> list[tuple[TaskPackageSubmission, User]]:
         parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in items}
@@ -552,6 +532,10 @@ async def task_authoring_leaderboard(
     return {
         "count": len(ranked_rows),
         "pending_review_count": len(pending_rows),
+        "provisional": [
+            _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
+            for pkg, author in (_dedup_rows(provisional_rows) if dedup else provisional_rows)[:50]
+        ],
         "dedup": dedup,
         "leaderboard": [
             _serialize_package(pkg, author, viewer, include_review=False, team_info=team_map.get(pkg.user_id))
@@ -618,6 +602,10 @@ async def download_task_package(
 
 _ALLOWED_REVIEW_KEYS = {
     "schema_version",
+    "pipeline_version",
+    "package_sha256",
+    "rubrics_version",
+    "rankable",
     "mode",
     "score",
     "grade",
@@ -669,7 +657,6 @@ async def internal_task_authoring_ci_callback(
     if pkg is None:
         raise HTTPException(status_code=404, detail="Task package submission not found")
 
-    pending_review = False
     if payload.status == "RUNNING":
         if pkg.status in {"QUEUED", "RUNNING"}:
             cur = dict(pkg.review_json) if isinstance(pkg.review_json, dict) else {}
@@ -684,39 +671,41 @@ async def internal_task_authoring_ci_callback(
             if isinstance(payload.review, dict)
             else {}
         )
+        if sanitized_review.get("schema_version") == "3.0":
+            if sanitized_review.get("package_sha256") != pkg.package_sha256:
+                raise HTTPException(status_code=422, detail="Review does not match the uploaded package")
+            # Never let inconsistent envelope fields override a signed-off result.
+            if (payload.score != sanitized_review.get("score") or payload.passed != sanitized_review.get("passed")
+                    or payload.grade != sanitized_review.get("grade")):
+                raise HTTPException(status_code=422, detail="Inconsistent scientific review envelope")
+            if sanitized_review.get("review_status") == "settled":
+                if (outcome("COMPLETED", sanitized_review) != "settled"
+                        or sanitized_review["scientific_review"].get("version") != pkg.package_sha256):
+                    raise HTTPException(status_code=422, detail="Missing or stale panel decision")
+        state = outcome("COMPLETED", sanitized_review)
+        if state != "settled":
+            # Numeric database columns predate nullable public results.
+            sanitized_review.update(score=None, grade=None, passed=False, rankable=False, review_status=state)
+            pkg.score, pkg.grade, pkg.passed = 0.0, ("待复核" if state in WAITING else ""), False
+        else:
+            value = payload.score if payload.score is not None else sanitized_review.get("score")
+            if value is None:
+                raise HTTPException(status_code=422, detail="Settlement requires a score")
+            pkg.score = float(value)
+            pkg.grade = str(payload.grade or sanitized_review.get("grade") or "")[:4]
+            pkg.passed = bool(payload.passed if payload.passed is not None else sanitized_review.get("passed"))
         pkg.review_json = sanitized_review
-        pkg.score = float(
-            payload.score
-            if payload.score is not None
-            else sanitized_review.get("score") or 0.0
-        )
-        pkg.grade = str(
-            payload.grade
-            if payload.grade is not None
-            else sanitized_review.get("grade") or "D"
-        )[:4]
-        pkg.passed = bool(
-            payload.passed
-            if payload.passed is not None
-            else sanitized_review.get("passed", False)
-        )
-        pending_review = _is_pending_review(sanitized_review)
-        if pending_review:
-            # DB score is NOT NULL; keep 0.0 as a storage placeholder and mark the
-            # row as 待复核. Public/admin/export serializers normalize score to null.
-            pkg.score = 0.0
-            pkg.grade = "待复核"
-            pkg.passed = False
         pkg.status = "COMPLETED"
         pkg.error_message = None
         pkg.reviewed_at = utcnow()
-        pkg.in_public_bank = bool(pkg.passed and not pending_review)
+        pkg.in_public_bank = state == "settled" and bool(pkg.passed)
         pkg.checklist_feedback_json = build_checklist_feedback(
             sanitized_review,
             existing_feedback=pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) else None,
         )
     else:
         pkg.status = "FAILED"
+        pkg.in_public_bank = False
         pkg.error_message = (payload.error_message or "沙箱质检失败")[:500]
         pkg.reviewed_at = utcnow()
 
@@ -725,8 +714,5 @@ async def internal_task_authoring_ci_callback(
         "ok": True,
         "package_id": pkg.id,
         "status": pkg.status,
-        "score": pkg.score,
-        "grade": pkg.grade,
-        "pending_review": pending_review,
-        "review_status": "pending_review" if pending_review else "settled",
+        **result_fields(pkg),
     }

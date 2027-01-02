@@ -26,6 +26,7 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta, timezone
+from backend.app.services.authoring_outcome import WAITING, outcome, result_fields, visible_review
 from backend.app.utils.time import iso_beijing, now_beijing
 from pathlib import Path
 from typing import Any
@@ -38,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from annealing_connect import ConnectAPIError, ConnectNotConfiguredError, ConnectUpstreamError
 
-from backend.app.api.v1.authoring_routes import _is_pending_review, run_task_package_review
+from backend.app.api.v1.authoring_routes import run_task_package_review
 from backend.app.api.v1.deps import get_current_user
 from backend.app.config import settings
 from backend.app.db.models import (
@@ -553,10 +554,9 @@ async def admin_overview(
     for st, gr, sc, passed, review_json in author_rows:
         skey = st or "UNKNOWN"
         author_by_status[skey] = author_by_status.get(skey, 0) + 1
-        if _is_pending_review(review_json):
-            # Pending review is not a failed grade / 0 score; keep it out of D,
-            # pass rate, and average score analytics.
-            author_pending_review_total += 1
+        state = outcome(st, review_json)
+        if state != "settled":
+            author_pending_review_total += int(state in WAITING)
             continue
         if gr:
             gkey = str(gr).upper()
@@ -745,13 +745,14 @@ async def admin_list_author_submissions(
     if status:
         where_clauses.append(TaskPackageSubmission.status == status.strip())
     if grade:
+        where_clauses.append(TaskPackageSubmission.status == "COMPLETED")
         where_clauses.append(TaskPackageSubmission.grade == grade.strip().upper())
     if target_track:
         where_clauses.append(TaskPackageSubmission.target_track == target_track.strip())
     if passed is not None:
         where_clauses.append(TaskPackageSubmission.passed == passed)
         if passed is False:
-            where_clauses.append(TaskPackageSubmission.grade != "待复核")
+            where_clauses.extend([TaskPackageSubmission.status == "COMPLETED", TaskPackageSubmission.grade.notin_(["待复核", ""])])
     if q and q.strip():
         needle = f"%{q.strip()}%"
         conds = [
@@ -778,7 +779,6 @@ async def admin_list_author_submissions(
 
     items = []
     for r, u_handle, u_name in rows:
-        pending_review = _is_pending_review(r.review_json)
         items.append(
             {
                 "id": r.id,
@@ -791,12 +791,8 @@ async def admin_list_author_submissions(
                 "package_filename": r.package_filename,
                 "package_bytes": r.package_bytes,
                 "status": r.status,
-                "score": None if pending_review else r.score,
-                "grade": "待复核" if pending_review else r.grade,
-                "passed": False if pending_review else r.passed,
-                "pending_review": pending_review,
-                "review_status": "pending_review" if pending_review else "settled",
-                "review": r.review_json,
+                **result_fields(r),
+                "review": visible_review(r, internal=True),
                 "created_at": iso_beijing(r.created_at),
                 "reviewed_at": iso_beijing(r.reviewed_at),
             }
@@ -824,6 +820,8 @@ async def admin_override_author_submission(
     if pkg is None:
         raise HTTPException(status_code=404, detail="Task package submission not found")
 
+    if outcome(pkg.status, pkg.review_json) != "settled":
+        raise HTTPException(status_code=409, detail="Unsettled packages require a review decision")
     before = {"score": pkg.score, "grade": pkg.grade, "passed": pkg.passed}
     if req.score is not None:
         pkg.score = float(req.score)
@@ -1687,7 +1685,7 @@ async def admin_export_dataset(
     elif ds == "author":
         columns = [
             "id", "user_handle", "team_name", "title", "task_slug", "target_track",
-            "status", "score", "grade", "passed", "package_filename", "created_at", "reviewed_at",
+            "status", "review_status", "review_label", "rankable", "pending_review", "score", "grade", "passed", "package_filename", "created_at", "reviewed_at",
         ]
         res = (
             await session.execute(
@@ -1699,7 +1697,6 @@ async def admin_export_dataset(
         ).all()
         for r, handle in res:
             tinfo = team_map.get(r.user_id)
-            pending_review = _is_pending_review(r.review_json)
             rows.append({
                 "id": r.id,
                 "user_handle": handle or f"uid:{r.user_id}",
@@ -1708,9 +1705,7 @@ async def admin_export_dataset(
                 "task_slug": r.task_slug,
                 "target_track": r.target_track,
                 "status": r.status,
-                "score": None if pending_review else r.score,
-                "grade": "待复核" if pending_review else r.grade,
-                "passed": False if pending_review else r.passed,
+                **result_fields(r),
                 "package_filename": r.package_filename,
                 "created_at": iso_beijing(r.created_at),
                 "reviewed_at": iso_beijing(r.reviewed_at) or "",

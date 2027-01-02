@@ -41,10 +41,10 @@ python scripts/arxiv_check.py search --id 1703.09824 --out metadata.json
 python scripts/arxiv_check.py fetch --id 1703.09824v1 --directory .
 python scripts/arxiv_check.py extract 1703.09824v1.pdf extracted.txt
 python scripts/arxiv_check.py compare target-core.txt source-core.txt --id 1703.09824v1 --source-date 2017-03-28 --cutoff 2026-12-26 --distinct --checked --exclusions "双方核心章节页码及逐段映射见审查记录，已排除模板与规范引文" --out match.json
-node scripts/score.js 4 4 4 4 4 4 4 4 4 4 4 4 4 --match=match.json
+node scripts/quality.js screen round.json --match=match.json
 ```
 
-首次探索运行 `compare` 时去掉 `--checked`。检查 JSON 的 `positions`，段号和起点从 1 开始，仅在核实后另存已检查报告。每篇候选一份报告，可重复传 `--match`，或在离线表一次选择多份。计分器复算门槛，任一合格命中即否决，其他候选仅列证据。核实全文后即使若干技术项为 U，也可先据此否决，技术总分仍留空。只有片段用 `--partial`。比对报告是评审者生成的中间材料，不能直接信任参赛者提供的数值、文本选区或审核标记。
+首次探索运行 `compare` 时去掉 `--checked`。检查 JSON 的 `positions`，段号和起点从 1 开始，仅在核实后另存已检查报告。每篇候选一份报告，可重复传 `--match`，同版报告附上相同文件。初筛工具复算门槛，任一合格命中即否决，其他候选仅列证据。核实全文后即使若干技术项为 U，也可先据此否决，技术总分仍留空。只有片段用 `--partial`。比对报告是评审者生成的中间材料，不能直接信任参赛者提供的数值、文本选区或审核标记。
 
 ## 5. 报告
 

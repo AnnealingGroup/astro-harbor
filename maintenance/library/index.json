@@ -1,0 +1,1552 @@
+{
+  "catalog": "2026-12-28.2",
+  "routes": {
+    "https://almascience.eso.org/proposing/learn-more": "S077",
+    "https://almascience.nao.ac.jp/proposing/learn-more": "S077-alt",
+    "https://archive.eso.org/cms/eso-archive-news/vvvx-dr1-1-published-releasing-the-entire-ks-time-series.html": "S051",
+    "https://archive.stsci.edu/hlsp/tglc": "S017",
+    "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=13": "S019",
+    "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=43": "S019",
+    "https://arxiv.org/abs/0805.0834": "S078-alt",
+    "https://arxiv.org/abs/1008.4686": "S084",
+    "https://arxiv.org/abs/1211.4257": "S064",
+    "https://arxiv.org/abs/1405.4290": "S030",
+    "https://arxiv.org/abs/1408.3853": "S019-alt",
+    "https://arxiv.org/abs/1703.09824": "S083",
+    "https://arxiv.org/abs/1803.04526": "S018",
+    "https://arxiv.org/abs/1807.06208": "S081",
+    "https://arxiv.org/abs/2006.08551": "S078",
+    "https://arxiv.org/abs/2012.01742": "S003",
+    "https://arxiv.org/abs/2101.05765": "S038",
+    "https://arxiv.org/abs/2106.07653": "S082",
+    "https://arxiv.org/abs/2111.04127": "S004",
+    "https://arxiv.org/abs/2206.05726": "S008",
+    "https://arxiv.org/abs/2206.06138": "S007",
+    "https://arxiv.org/abs/2206.06143": "S005",
+    "https://arxiv.org/abs/2212.11971": "S001-alt",
+    "https://arxiv.org/abs/2301.03704": "S017-alt",
+    "https://arxiv.org/abs/2303.03420": "S006",
+    "https://arxiv.org/abs/2304.08394": "S024",
+    "https://arxiv.org/abs/2401.12006": "S026",
+    "https://arxiv.org/abs/2403.08067": "S043",
+    "https://arxiv.org/abs/2404.15405": "S022",
+    "https://arxiv.org/abs/2507.07558": "S027",
+    "https://arxiv.org/abs/2606.27414": "S079",
+    "https://arxiv.org/abs/2608.07962": "S042",
+    "https://arxiv.org/pdf/1803.04526#page=22": "S018",
+    "https://arxiv.org/pdf/1901.00009#page=4": "S021",
+    "https://arxiv.org/pdf/2109.11155#page=2": "S029",
+    "https://arxiv.org/pdf/2206.06143#page=15": "S005",
+    "https://arxiv.org/pdf/2401.17274#page=11": "S073-alt",
+    "https://arxiv.org/pdf/2401.17274#page=14": "S073-alt",
+    "https://arxiv.org/pdf/2405.16593#page=26": "S048",
+    "https://arxiv.org/pdf/2503.05909#page=3": "S023",
+    "https://arxiv.org/pdf/2606.27414#page=5": "S079",
+    "https://classic.sdss.org/dr7/products/catalogs/flags_detail.php": "S036",
+    "https://cxc.harvard.edu/cal/Acis/Papers/wing_analysis_rev1b.pdf#page=21": "S069",
+    "https://cxc.harvard.edu/ciao/threads/streakextract/index.html": "S070",
+    "https://desidatamodel.readthedocs.io/en/24.9/bitmasks.html": "S047",
+    "https://docs.datacentral.org.au/documents/34/galah_dr3_201105.pdf#page=33": "S046",
+    "https://dp1.lsst.io/overview/known_issues_and_subtleties.html": "S025",
+    "https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.SS2.html": "S039",
+    "https://fermi.gsfc.nasa.gov/ssc/data/access/lat/8yr_catalog/4FGL_Catalog_accepted.pdf#page=24": "S076",
+    "https://galex.stsci.edu/doc/CTM/wiki/Public_documentation/Chapter_103.html": "S066",
+    "https://galex.stsci.edu/gr6/?page=ddfaq": "S065",
+    "https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html": "S001",
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html": "S002",
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_epoch_parameters_single.html": "S010",
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_mean_spectrum.html": "S009",
+    "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1hard.html": "S074",
+    "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1main.html": "S073",
+    "https://heasarc.gsfc.nasa.gov/docs/nustar/NuSTAR_observatory_guide-v1.0.pdf#page=14": "S075",
+    "https://heasarc.gsfc.nasa.gov/docs/tess/TESS-Intro.html": "S015",
+    "https://heasarc.gsfc.nasa.gov/docs/tess/data_release_notes.html": "S016",
+    "https://hsc-release.mtk.nao.ac.jp/doc/index.php/faq__pdr3/": "S034",
+    "https://hsc-release.mtk.nao.ac.jp/doc/index.php/known-problems__pdr3/": "S035",
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-8-persistence-in-wfc3-ir/8-1-persistence-in-wfc3-ir": "S060",
+    "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-9-uvis-charge-transfer-efficiency": "S059",
+    "https://irsa.ipac.caltech.edu/2MASS/download/allsky/format_psc.html": "S049",
+    "https://irsa.ipac.caltech.edu/IRASdocs/surveys/sss_format.html": "S063",
+    "https://irsa.ipac.caltech.edu/data/2MASS/docs/releases/allsky/doc/sec4_5a.tbl1a.html": "S050",
+    "https://irsa.ipac.caltech.edu/data/Herschel/docs/nhsc/pacs/PACS-phot-Hipe12.0-tutorial.pdf#page=6": "S064-alt",
+    "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/calibrationfiles/pixelphase/": "S061",
+    "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/iracinstrumenthandbook/IRAC_Instrument_Handbook.pdf#page=136": "S062",
+    "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec2_3.html": "S053-alt",
+    "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec3_2.html": "S053",
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/releases/dr24/ztf_release_notes_dr24.pdf#page=10": "S012",
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_extended_cautionary_notes.pdf#page=4": "S013",
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_extended_cautionary_notes.pdf#page=9": "S013",
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_forced_photometry.pdf#page=13": "S014",
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_pipelines_deliverables.pdf#page=26": "S011",
+    "https://irsa.ipac.caltech.edu/onlinehelp/wise/help.pdf?id=9bd9a3f#page=48": "S052",
+    "https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-instrumentation/miri-detector-overview/miri-detector-performance": "S056",
+    "https://jwst-docs.stsci.edu/known-issues/miri-known-issues/miri-mrs-known-issues": "S057",
+    "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues": "S055",
+    "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues/nircam-1-f-noise-removal-methods": "S054",
+    "https://jwst-docs.stsci.edu/known-issues/nirspec-known-issues/nirspec-ifu-known-issues": "S058",
+    "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812227/PS1%2BDR1%2Bcaveats": "S031",
+    "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812351/PS1%2BSource%2BExtraction%2Band%2BCatalogs": "S032",
+    "https://sdss.org/dr19/mwm/data/dr17-to-dr19/": "S045",
+    "https://swift.gsfc.nasa.gov/analysis/uvot_digest/sss_check.html": "S068-alt",
+    "https://swift.gsfc.nasa.gov/caldb/docs/uvot/uvotcaldb_sss_02b.pdf#page=2": "S068",
+    "https://www.lamost.org/dr10/doc/lr-data-production-description": "S040",
+    "https://www.lamost.org/dr8/v1.1/doc/mr-data-production-description": "S041",
+    "https://www.legacysurvey.org/dr10/bitmasks/": "S033",
+    "https://www.lofar-surveys.org/dr2_release.html": "S080",
+    "https://www.sdss.org/dr19/mwm/data/parameters/": "S044",
+    "https://www.sdss.org/dr20/bhm/caveats/": "S037",
+    "https://www.swift.ac.uk/analysis/xrt/xrtpileup.php": "S067",
+    "https://xmm-tools.cosmos.esa.int/external/xmm_user_support/documentation/sas_usg/USG/epicpileup.html": "S071",
+    "https://xmmweb.esac.esa.int/docs/documents/CAL-TN-0018.pdf#page=20": "S072"
+  },
+  "documents": {
+    "S001": {
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html",
+      "downloaded": "2026-12-28T13:30:55+00:00",
+      "format": "html",
+      "original": "S001.html.gz",
+      "size": 132161,
+      "digest": "fb9a40efb70b53875710662171d2ae1c5a4a2fcab45cad8a866a852c6b51582b",
+      "text": "S001.txt",
+      "textDigest": "1b60b1d559928ae679362662a79fad39cdd6e844386312070b0a2b19c3bec22c",
+      "lines": 261
+    },
+    "S001-alt": {
+      "url": "https://arxiv.org/pdf/2212.11971",
+      "downloaded": "2026-12-28T13:30:58+00:00",
+      "format": "pdf",
+      "original": "S001-alt.pdf",
+      "size": 25157377,
+      "digest": "43c53c5b0dcc754b8a1b2abf2c80ee1b8d41a2767a567334b0fe20786e263efb",
+      "text": "S001-alt.pages.json.gz",
+      "textDigest": "f7556badd5ed236996ac447a21d6e108a1af5a76a26f2a528eea13d079e15163",
+      "pages": 53
+    },
+    "S002": {
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html",
+      "downloaded": "2026-12-28T13:30:59+00:00",
+      "format": "html",
+      "original": "S002.html.gz",
+      "size": 104609,
+      "digest": "a241bf5f019113797e3a5e3e1df5070b0183c1766c3dce409ddcd565a7c263ac",
+      "text": "S002.txt",
+      "textDigest": "085ded6967389900bc86384dab46927a71f337233266fcebf503c0173e3db642",
+      "lines": 174
+    },
+    "S003": {
+      "url": "https://arxiv.org/pdf/2012.01742",
+      "downloaded": "2026-12-28T13:31:13+00:00",
+      "format": "pdf",
+      "original": "S003.pdf",
+      "size": 10476846,
+      "digest": "29f4e07d8a887de601d935db8e61f758c1e9103b91138140e6c2407a24fc4150",
+      "text": "S003.pages.json.gz",
+      "textDigest": "1a3af2e2e21941e6db6a865dccb3a9acdb54797ac7f817d22c05b234a3c718da",
+      "pages": 32
+    },
+    "S004": {
+      "url": "https://arxiv.org/pdf/2111.04127",
+      "downloaded": "2026-12-28T13:31:20+00:00",
+      "format": "pdf",
+      "original": "S004.pdf",
+      "size": 9277735,
+      "digest": "0cd86777396261fb1362550be2b3322a4f0d1e31ad19098a7d34cb18a71465a6",
+      "text": "S004.pages.json.gz",
+      "textDigest": "d5f0454de4860a71cd3758716385b7ece6583c1977184b1b28cdced8c040dbad",
+      "pages": 21
+    },
+    "S005": {
+      "url": "https://arxiv.org/pdf/2206.06143",
+      "downloaded": "2026-12-28T13:31:24+00:00",
+      "format": "pdf",
+      "original": "S005.pdf",
+      "size": 7495874,
+      "digest": "99c0e8db43ebf60eb059c44b5ab9801af234227f90390d3ac6266702b70bd8ad",
+      "text": "S005.pages.json.gz",
+      "textDigest": "71b11419dba0a163c74869a58a01c40b52f35fe7625f84111c5e84d7adff3ae3",
+      "pages": 28
+    },
+    "S006": {
+      "url": "https://arxiv.org/pdf/2303.03420",
+      "downloaded": "2026-12-28T13:31:28+00:00",
+      "format": "pdf",
+      "original": "S006.pdf",
+      "size": 9104244,
+      "digest": "f5ed13eefa97bb45a6c8643432f674eddc519fb84888fd6f9fb94b86a3b79cb9",
+      "text": "S006.pages.json.gz",
+      "textDigest": "e19fdad170a201939419c395f328430ab2c94212583d8273d00df641334fc49c",
+      "pages": 31
+    },
+    "S007": {
+      "url": "https://arxiv.org/pdf/2206.06138",
+      "downloaded": "2026-12-28T13:31:29+00:00",
+      "format": "pdf",
+      "original": "S007.pdf",
+      "size": 3152317,
+      "digest": "8bc849cd40acfea01eb7a4fcf4e58a4ceea35b6d7841db35731d4b6e64cd2dd5",
+      "text": "S007.pages.json.gz",
+      "textDigest": "0e6d8da8267f1f4c62c0397f516513a330127ca6bf9802666c3a5e62369cabf6",
+      "pages": 23
+    },
+    "S008": {
+      "url": "https://arxiv.org/pdf/2206.05726",
+      "downloaded": "2026-12-28T13:31:34+00:00",
+      "format": "pdf",
+      "original": "S008.pdf",
+      "size": 4551389,
+      "digest": "3a5ffc5ce1b902166a2484ce6bf3d62b585dffadb77c8986532adaf512ec3352",
+      "text": "S008.pages.json.gz",
+      "textDigest": "02ad99ba27193ef53f4f74a184e653b0918dfedda5e0132e61214041e7a1bb7d",
+      "pages": 16
+    },
+    "S009": {
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_mean_spectrum.html",
+      "downloaded": "2026-12-28T13:31:01+00:00",
+      "format": "html",
+      "original": "S009.html.gz",
+      "size": 64024,
+      "digest": "64e5d23fd4288eaf1b099f34302a8da7cc4e981183caf822f3212de770217f68",
+      "text": "S009.txt",
+      "textDigest": "d38a374b0de96d5c032ceadc19acb5e19ce7cccbcc2e41afbd74f40774b67d81",
+      "lines": 119
+    },
+    "S010": {
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_epoch_parameters_single.html",
+      "downloaded": "2026-12-28T13:31:04+00:00",
+      "format": "html",
+      "original": "S010.html.gz",
+      "size": 183603,
+      "digest": "2af8af948dbfa11ea54cdd50a700500c75c1b406e155842e5a28c9b2e267fa7d",
+      "text": "S010.txt",
+      "textDigest": "4c5f6db0c9ba161a8139e16572301f6a051e8d11bcc47745acbd5fe2a37484a9",
+      "lines": 553
+    },
+    "S011": {
+      "url": "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_pipelines_deliverables.pdf",
+      "downloaded": "2026-12-28T13:31:07+00:00",
+      "format": "pdf",
+      "original": "S011.pdf",
+      "size": 16514113,
+      "digest": "7face55ca574275186190ad787e80839bc7d7628f4a0809d4014929c4ba58ca9",
+      "text": "S011.pages.json.gz",
+      "textDigest": "b38fc227050651ebb24fc03ba08ffffd5f5cd391a4b42c006615db0f76034a20",
+      "pages": 123
+    },
+    "S012": {
+      "url": "https://irsa.ipac.caltech.edu/data/ZTF/docs/releases/dr24/ztf_release_notes_dr24.pdf",
+      "downloaded": "2026-12-28T13:31:18+00:00",
+      "format": "pdf",
+      "original": "S012.pdf",
+      "size": 6452742,
+      "digest": "564568facf5618550d474f7bce6d88c6ac2517662978cef2b9d37c31efe3db38",
+      "text": "S012.pages.json.gz",
+      "textDigest": "7d639a5d3d755629317f158155623ec5a3fcb90e7d56847bfd1302b2a5337b47",
+      "pages": 18
+    },
+    "S013": {
+      "url": "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_extended_cautionary_notes.pdf",
+      "downloaded": "2026-12-28T13:31:24+00:00",
+      "format": "pdf",
+      "original": "S013.pdf",
+      "size": 1772542,
+      "digest": "a97299029b304ef6a6f69e27fa834f120974f0d9ea61939ef2c6454a3622c5a0",
+      "text": "S013.pages.json.gz",
+      "textDigest": "c57b8d8ff39c41c40a381541248fa5dcb4375c2a6033dc596b0f24757c59ebc2",
+      "pages": 14
+    },
+    "S014": {
+      "url": "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_forced_photometry.pdf",
+      "downloaded": "2026-12-28T13:31:29+00:00",
+      "format": "pdf",
+      "original": "S014.pdf",
+      "size": 3085620,
+      "digest": "3daf136b9c53ebfa88f1be68a030f51a2db6b48b106eac2f181f2def92399dbc",
+      "text": "S014.pages.json.gz",
+      "textDigest": "53c9c1ece478c60c3421b8037ae35edb143c1ecdd1ab546af16668b551514450",
+      "pages": 17
+    },
+    "S015": {
+      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/TESS-Intro.html",
+      "downloaded": "2026-12-28T13:30:55+00:00",
+      "format": "html",
+      "original": "S015.html.gz",
+      "size": 81970,
+      "digest": "b0cde5b30d9c353f02649454a705a1273ade763b9c9542e7cb4f8fde4f136f1f",
+      "text": "S015.txt",
+      "textDigest": "5bfe9b88171f180ed96c8a30cf8b159086b7c25e00ffc5e1b6b71ad2fb60bdf9",
+      "lines": 529
+    },
+    "S016": {
+      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/data_release_notes.html",
+      "downloaded": "2026-12-28T13:31:01+00:00",
+      "format": "html",
+      "original": "S016.html.gz",
+      "size": 547988,
+      "digest": "fc574132c9dd247780986c1570fb12b1a960ecb094395d2ae1ec2c263de7798a",
+      "text": "S016.txt",
+      "textDigest": "6f2888a47f70e9c89c8a537f35651d9fd6767d30c20ecc722f1ed33175434956",
+      "lines": 7962
+    },
+    "S017": {
+      "url": "https://archive.stsci.edu/hlsp/tglc",
+      "downloaded": "2026-12-28T13:36:16+00:00",
+      "format": "html",
+      "original": "S017.html.gz",
+      "size": 119689,
+      "digest": "61b8ab7a63db1abf7f8bc75aede86f5a5627408375ff5677a562d5112f619e6b",
+      "text": "S017.txt",
+      "textDigest": "83519e6529a3dfeb05405131f3d358468062a4853f06614b02b48364d2aff261",
+      "lines": 420
+    },
+    "S017-alt": {
+      "url": "https://arxiv.org/pdf/2301.03704",
+      "downloaded": "2026-12-28T13:31:36+00:00",
+      "format": "pdf",
+      "original": "S017-alt.pdf",
+      "size": 5184939,
+      "digest": "b0d9d1769e969f667bae5dab8010253d59d4ee44bd83a37521a0a65fe4bc576d",
+      "text": "S017-alt.pages.json.gz",
+      "textDigest": "b9dd9658841f573f91602888d96855b3fec47857207e04924d0a001b5094d253",
+      "pages": 23
+    },
+    "S018": {
+      "url": "https://arxiv.org/pdf/1803.04526",
+      "downloaded": "2026-12-28T13:31:39+00:00",
+      "format": "pdf",
+      "original": "S018.pdf",
+      "size": 5694717,
+      "digest": "8ed6c601b04fadf5a4a5dcb7f19be1c1a756001a78e78d52c02ed4b154b778be",
+      "text": "S018.pages.json.gz",
+      "textDigest": "08aac4dedee556ad12718e13a6d5d1d460663455ebe577247816ff07ce6f7b2e",
+      "pages": 84
+    },
+    "S019": {
+      "url": "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf",
+      "downloaded": "2026-12-28T13:32:42+00:00",
+      "format": "pdf",
+      "original": "S019.pdf",
+      "size": 5303292,
+      "digest": "26750e1144b632006416ca2b3aff9e15992dc023db88235f22c7dae3de4f50e7",
+      "text": "S019.pages.json.gz",
+      "textDigest": "ae7ee381c81f9cc970fbd618e473b7804c9c48b16fcdd161f33ce0a50c415ad5",
+      "pages": 56
+    },
+    "S019-alt": {
+      "url": "https://arxiv.org/pdf/1408.3853",
+      "downloaded": "2026-12-28T13:31:42+00:00",
+      "format": "pdf",
+      "original": "S019-alt.pdf",
+      "size": 3315437,
+      "digest": "4bc727bd67cc58e775192fe2882f61cb724f407d499eac4bf840364fc74a6a5c",
+      "text": "S019-alt.pages.json.gz",
+      "textDigest": "36275a16448ec74ab10ad283584a43607fda69b7351f6df1f841ef84a96552de",
+      "pages": 11
+    },
+    "S021": {
+      "url": "https://arxiv.org/pdf/1901.00009",
+      "downloaded": "2026-12-28T13:31:48+00:00",
+      "format": "pdf",
+      "original": "S021.pdf",
+      "size": 9078919,
+      "digest": "982b96aa70345063a27efc6a1a3a2e64ff765556ece14026092e089aca49a84c",
+      "text": "S021.pages.json.gz",
+      "textDigest": "2512f57a46b32fd6e335b556a4b83b91ab6858989fbdf7f44f6d0ab21042b7ba",
+      "pages": 12
+    },
+    "S022": {
+      "url": "https://arxiv.org/pdf/2404.15405",
+      "downloaded": "2026-12-28T13:31:49+00:00",
+      "format": "pdf",
+      "original": "S022.pdf",
+      "size": 1459977,
+      "digest": "e80b346e8ee4fb6a335fc68a9803b406a99c848d98fadf7607b9296d545233e3",
+      "text": "S022.pages.json.gz",
+      "textDigest": "ce034975dc403c36c9973653eed1b57567fa5573530db74c8029c334b3215aba",
+      "pages": 16
+    },
+    "S023": {
+      "url": "https://arxiv.org/pdf/2503.05909",
+      "downloaded": "2026-12-28T13:31:55+00:00",
+      "format": "pdf",
+      "original": "S023.pdf",
+      "size": 12916572,
+      "digest": "b4ac19d366ddffc52c71711a99a7227b68523a8592c582084fa16b4df421ec50",
+      "text": "S023.pages.json.gz",
+      "textDigest": "ab85fd14fa2f7cfe57589554f83cb0d01b765e95dfdede3293b68f9eee4bca5b",
+      "pages": 27
+    },
+    "S024": {
+      "url": "https://arxiv.org/pdf/2304.08394",
+      "downloaded": "2026-12-28T13:31:59+00:00",
+      "format": "pdf",
+      "original": "S024.pdf",
+      "size": 5212545,
+      "digest": "4f40247a59be963db41d42f4dafd663f4ab5548ccdd9294da8461d92384314a4",
+      "text": "S024.pages.json.gz",
+      "textDigest": "bb7b76c9677aea9821f48f695f0f4c15adfcf9e6736aa0eb6eff4b6150ca05f2",
+      "pages": 22
+    },
+    "S025": {
+      "url": "https://dp1.lsst.io/overview/known_issues_and_subtleties.html",
+      "downloaded": "2026-12-28T13:31:19+00:00",
+      "format": "html",
+      "original": "S025.html.gz",
+      "size": 55048,
+      "digest": "ed89bb1e9e64a25210772dbdc590e834b1b2ba45e9d6250488edbd5ca9dbf66f",
+      "text": "S025.txt",
+      "textDigest": "5f8109d99914f1994cce04d2cbc1987ace3d802cf59d59772121c38d6f51a0f7",
+      "lines": 119
+    },
+    "S026": {
+      "url": "https://arxiv.org/pdf/2401.12006",
+      "downloaded": "2026-12-28T13:32:06+00:00",
+      "format": "pdf",
+      "original": "S026.pdf",
+      "size": 20221431,
+      "digest": "607a9095aacade5bf5790a6f89b416402678aab053b7f4342ec23953a88fded6",
+      "text": "S026.pages.json.gz",
+      "textDigest": "24dc149eba4b37b537d34e9aca503d9311205e3417d3f0614376a2c43589ff20",
+      "pages": 20
+    },
+    "S027": {
+      "url": "https://arxiv.org/pdf/2507.07558",
+      "downloaded": "2026-12-28T13:32:08+00:00",
+      "format": "pdf",
+      "original": "S027.pdf",
+      "size": 447427,
+      "digest": "92caeef71645c63d43fd64a062461a8c02fb8dec1686f0843f0f0a4d88c22197",
+      "text": "S027.pages.json.gz",
+      "textDigest": "486f02c4764ac2a5983f2cf6949614eaf4c83440902e1c698eecd55179a739ee",
+      "pages": 11
+    },
+    "S029": {
+      "url": "https://arxiv.org/pdf/2109.11155",
+      "downloaded": "2026-12-28T13:32:10+00:00",
+      "format": "pdf",
+      "original": "S029.pdf",
+      "size": 1473912,
+      "digest": "eb8b5ca2d9c6e7a2b4c23c1b8fa5728eff51a14c8072857bb45bbb0917fe5167",
+      "text": "S029.pages.json.gz",
+      "textDigest": "a32a69b2e96f194e3a94649651a56ff6a4c972607874f11fbcffbf8d5f45ce4f",
+      "pages": 16
+    },
+    "S030": {
+      "url": "https://arxiv.org/pdf/1405.4290",
+      "downloaded": "2026-12-28T13:32:15+00:00",
+      "format": "pdf",
+      "original": "S030.pdf",
+      "size": 7364283,
+      "digest": "9e09c0ab3e10256afa204f46487b8457e751313551436ca4928eb0e3510c5b05",
+      "text": "S030.pages.json.gz",
+      "textDigest": "e6d2e2cff4acf387a01105bce26d97f73e39d8f4245a005aa3baeb8b28993ea8",
+      "pages": 43
+    },
+    "S031": {
+      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812227/PS1%2BDR1%2Bcaveats",
+      "downloaded": "2026-12-28T13:30:55+00:00",
+      "format": "html",
+      "original": "S031.html.gz",
+      "size": 127995,
+      "digest": "ce20917473fb4ccc9ed2ce103f811f27cd0d8446e42f51918454f595912b0005",
+      "text": "S031.txt",
+      "textDigest": "01422d97bc5fe76c871da1207132f6b36e059d36a722594b1fc0049149d97e9f",
+      "lines": 116
+    },
+    "S032": {
+      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812351/PS1%2BSource%2BExtraction%2Band%2BCatalogs",
+      "downloaded": "2026-12-28T13:30:57+00:00",
+      "format": "html",
+      "original": "S032.html.gz",
+      "size": 121892,
+      "digest": "82e617551f7ad74bc95b25585061c2d185699ed38369aa26cc7e61e74f783aa9",
+      "text": "S032.txt",
+      "textDigest": "7c659b9bca79f92058c4bada28124be2610015dce228eaecfcfaf20b580ff034",
+      "lines": 83
+    },
+    "S033": {
+      "url": "https://www.legacysurvey.org/dr10/bitmasks/",
+      "downloaded": "2026-12-28T13:31:21+00:00",
+      "format": "html",
+      "original": "S033.html.gz",
+      "size": 30771,
+      "digest": "df8554e7b408d98b079746a3be136ed67eeed91d57308715f390c58990b6378f",
+      "text": "S033.txt",
+      "textDigest": "dbcd87d531082e87fcd02b39f29c729c7ddb617c24da24cb2d0b9ab06e300e89",
+      "lines": 462
+    },
+    "S034": {
+      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/faq__pdr3/",
+      "downloaded": "2026-12-28T13:30:59+00:00",
+      "format": "html",
+      "original": "S034.html.gz",
+      "size": 63191,
+      "digest": "0d563f49465d2cb28d936578c6a67191285a4022e4aad85b3bfc56efe0ef8517",
+      "text": "S034.txt",
+      "textDigest": "8927f44f3226a949cca9dd1693d729bc587bf465e936a9b34b5e51adaf884cda",
+      "lines": 135
+    },
+    "S035": {
+      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/known-problems__pdr3/",
+      "downloaded": "2026-12-28T13:31:01+00:00",
+      "format": "html",
+      "original": "S035.html.gz",
+      "size": 61269,
+      "digest": "678d843dd17c70e3ac2dc8e46517193e5081c89ffdd8122216b75ac6350e0150",
+      "text": "S035.txt",
+      "textDigest": "ef5730d90dbeb4953b46c87c0285c2272f6dbdb2cb206578dc26eda9a4dd93b9",
+      "lines": 126
+    },
+    "S036": {
+      "url": "https://classic.sdss.org/dr7/products/catalogs/flags_detail.php",
+      "downloaded": "2026-12-28T13:31:23+00:00",
+      "format": "html",
+      "original": "S036.html.gz",
+      "size": 32829,
+      "digest": "2919c3d1bc81bf90704d56cafd5750cc49616d4b2cf2e7bfb13b74ec839dd5eb",
+      "text": "S036.txt",
+      "textDigest": "76d7981accbf2078f47afc27969692583a80c03a8d3a0816532343b7ccc10109",
+      "lines": 447
+    },
+    "S037": {
+      "url": "https://www.sdss.org/dr20/bhm/caveats/",
+      "downloaded": "2026-12-28T13:31:02+00:00",
+      "format": "html",
+      "original": "S037.html.gz",
+      "size": 97952,
+      "digest": "2b331c0be3b09cebc133d1620f9125bf448647e4e3bb2ba406af73b119318f7e",
+      "text": "S037.txt",
+      "textDigest": "66876c9e22d430c48747c11e4e3ab9e8de8a2862030d89ce032194e659a7999d",
+      "lines": 109
+    },
+    "S038": {
+      "url": "https://arxiv.org/pdf/2101.05765",
+      "downloaded": "2026-12-28T13:32:19+00:00",
+      "format": "pdf",
+      "original": "S038.pdf",
+      "size": 2630342,
+      "digest": "69cbdfca36a7f0b14bef022af5cbc7d1080877bf04e16793af03b6b6f7e8b8e1",
+      "text": "S038.pages.json.gz",
+      "textDigest": "03f42d5aec769852000c6a26054a1e27263e351d15b342901f52e8aa8146b1f0",
+      "pages": 29
+    },
+    "S039": {
+      "url": "https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.SS2.html",
+      "downloaded": "2026-12-28T13:31:23+00:00",
+      "format": "html",
+      "original": "S039.html.gz",
+      "size": 9857,
+      "digest": "c35284165a21010168a0a3c24fad59c0f97a29c69c8c0d8acd1e993549453dc4",
+      "text": "S039.txt",
+      "textDigest": "f0a02ad61215aa657f91eca644ab6883c0688a2224b2af495929e2ebea242719",
+      "lines": 4
+    },
+    "S040": {
+      "url": "https://www.lamost.org/dr10/doc/lr-data-production-description",
+      "downloaded": "2026-12-28T13:31:04+00:00",
+      "format": "html",
+      "original": "S040.html.gz",
+      "size": 302031,
+      "digest": "eda4459f1b7dfb57f7b28e9e5dceba4800ce454dad974ac02492f332d2f2b181",
+      "text": "S040.txt",
+      "textDigest": "c57a3d672a51802797b16bb94ece0e2fdf2983fc26171e82cbf0410269441cf2",
+      "lines": 4063
+    },
+    "S041": {
+      "url": "https://www.lamost.org/dr8/v1.1/doc/mr-data-production-description",
+      "downloaded": "2026-12-28T13:31:05+00:00",
+      "format": "html",
+      "original": "S041.html.gz",
+      "size": 127735,
+      "digest": "8de22865f219524c28406793ff1c64894e0208e883c48363c04283f9668795c9",
+      "text": "S041.txt",
+      "textDigest": "ada9405e18983fdc195f4956ec2c88ce5c44818795a04dd63926549839a2bb05",
+      "lines": 1784
+    },
+    "S042": {
+      "url": "https://arxiv.org/pdf/2608.07962",
+      "downloaded": "2026-12-28T13:32:33+00:00",
+      "format": "pdf",
+      "original": "S042.pdf",
+      "size": 23595455,
+      "digest": "59b1232fda8558d06124e10023aac9232a59da8fa08117f0c78199621087efdd",
+      "text": "S042.pages.json.gz",
+      "textDigest": "147cde57228abf83fcf5a047bc04c49c71726c3d2b977837a33b113f12132eb2",
+      "pages": 18
+    },
+    "S043": {
+      "url": "https://arxiv.org/pdf/2403.08067",
+      "downloaded": "2026-12-28T13:32:36+00:00",
+      "format": "pdf",
+      "original": "S043.pdf",
+      "size": 4283156,
+      "digest": "58a1dd9f975417de0b95d350075d7f74c2ec09416a60770cfa9739bea4246db2",
+      "text": "S043.pages.json.gz",
+      "textDigest": "d9582eeba79faa2d1c2876d29423f1164137230f212602d006852e4913ee0154",
+      "pages": 35
+    },
+    "S044": {
+      "url": "https://www.sdss.org/dr19/mwm/data/parameters/",
+      "downloaded": "2026-12-28T13:31:04+00:00",
+      "format": "html",
+      "original": "S044.html.gz",
+      "size": 106217,
+      "digest": "7f7e8037c45dba29839c42fbd74e43e1ddc4149a2b151f31766a50c98c890d35",
+      "text": "S044.txt",
+      "textDigest": "574afa076571dee360fa6cfe0df5655f0b6b964d5101111cf6bfaa306bd00384",
+      "lines": 51
+    },
+    "S045": {
+      "url": "https://sdss.org/dr19/mwm/data/dr17-to-dr19/",
+      "downloaded": "2026-12-28T13:31:24+00:00",
+      "format": "html",
+      "original": "S045.html.gz",
+      "size": 89239,
+      "digest": "8995e062bb52f0ee0e46d6407df26898057b95c05fd0b009f90e68162d2698eb",
+      "text": "S045.txt",
+      "textDigest": "c9c0281d4d9d0c726ab01a04457d4156a49d4edb4c3f9338b30bb8badde15eff",
+      "lines": 39
+    },
+    "S046": {
+      "url": "https://docs.datacentral.org.au/documents/34/galah_dr3_201105.pdf",
+      "downloaded": "2026-12-28T13:31:44+00:00",
+      "format": "pdf",
+      "original": "S046.pdf",
+      "size": 8850801,
+      "digest": "9b526db4ae2bf1017f126dec0cafcd3d97e458bacf19cd29ec10de1fd7d425f3",
+      "text": "S046.pages.json.gz",
+      "textDigest": "e93629f3fa435203b10635c935825bc099f6353ebb885261f865257a6795331e",
+      "pages": 51
+    },
+    "S047": {
+      "url": "https://desidatamodel.readthedocs.io/en/24.9/bitmasks.html",
+      "downloaded": "2026-12-28T13:31:24+00:00",
+      "format": "html",
+      "original": "S047.html.gz",
+      "size": 36380,
+      "digest": "2bcf91cfb5545a6a2fef8c9c14cf7e55fa55cff8f7c060396100c80ab05ecc3a",
+      "text": "S047.txt",
+      "textDigest": "3cf93076857fe3cfc309f16174f66cd867069a00b854b5f05e4b3153b6389289",
+      "lines": 735
+    },
+    "S048": {
+      "url": "https://arxiv.org/pdf/2405.16593",
+      "downloaded": "2026-12-28T13:32:39+00:00",
+      "format": "pdf",
+      "original": "S048.pdf",
+      "size": 11529861,
+      "digest": "99f56c1b403a3571b3fa7a07520773316caf05192a6d3b313632e8f2947a104e",
+      "text": "S048.pages.json.gz",
+      "textDigest": "aab41413dc0cc875a5e4875675fd4ced4f255050376c51dba1b89df311620b32",
+      "pages": 35
+    },
+    "S049": {
+      "url": "https://irsa.ipac.caltech.edu/2MASS/download/allsky/format_psc.html",
+      "downloaded": "2026-12-28T13:31:30+00:00",
+      "format": "html",
+      "original": "S049.html.gz",
+      "size": 62518,
+      "digest": "83cee28541d60d652f27ef939e0773d836b0d18c851f624f07f47e9c3cc936c6",
+      "text": "S049.txt",
+      "textDigest": "2179fc2df1f4483d42f9612b74f6ed3e5587f3bbfdf27486769e3332dade7ddb",
+      "lines": 1080
+    },
+    "S050": {
+      "url": "https://irsa.ipac.caltech.edu/data/2MASS/docs/releases/allsky/doc/sec4_5a.tbl1a.html",
+      "downloaded": "2026-12-28T13:31:31+00:00",
+      "format": "html",
+      "original": "S050.html.gz",
+      "size": 14546,
+      "digest": "399c97e4973af58f0ddd71ccb4f777189cc22d9f3409bdbd1b5078e0de2e1d73",
+      "text": "S050.txt",
+      "textDigest": "5f62b6ee1a84c75788ff21da2498688300987c0e0bb55f1a5681090aa7dd9b98",
+      "lines": 47
+    },
+    "S051": {
+      "url": "https://archive.eso.org/cms/eso-archive-news/vvvx-dr1-1-published-releasing-the-entire-ks-time-series.html",
+      "downloaded": "2026-12-28T13:31:27+00:00",
+      "format": "html",
+      "original": "S051.html.gz",
+      "size": 22831,
+      "digest": "c673bba31306a705893ec6994503138027bcf7d2f1807cb7e4680b099b75271a",
+      "text": "S051.txt",
+      "textDigest": "e7d5ea192997a6d88447d350982c92f52a28fa51af72cf45d6db59c5af905a88",
+      "lines": 82
+    },
+    "S052": {
+      "url": "https://irsa.ipac.caltech.edu/onlinehelp/wise/help.pdf?id=9bd9a3f",
+      "downloaded": "2026-12-28T13:31:52+00:00",
+      "format": "pdf",
+      "original": "S052.pdf",
+      "size": 15984463,
+      "digest": "848b9bc4cdb9414c14a998523857b37865515b5446f632b4a3dfe93541ff09b1",
+      "text": "S052.pages.json.gz",
+      "textDigest": "e7e07ca3c7797e89008801f2fee9b2ebd1554c9fb68510615353619e8e9666bf",
+      "pages": 145
+    },
+    "S053": {
+      "url": "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec3_2.html",
+      "downloaded": "2026-12-28T13:31:53+00:00",
+      "format": "html",
+      "original": "S053.html.gz",
+      "size": 30939,
+      "digest": "a41de6e0e1fe182761df4bd7c94e6b32ab9958896847a05e88c934cf00341deb",
+      "text": "S053.txt",
+      "textDigest": "11b061b2359dac33d25594f749647c4b93791ee208c325efee2822775b6cf943",
+      "lines": 202
+    },
+    "S053-alt": {
+      "url": "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec2_3.html",
+      "downloaded": "2026-12-28T13:31:53+00:00",
+      "format": "html",
+      "original": "S053-alt.html.gz",
+      "size": 24220,
+      "digest": "26bd5ee8672cdb1ff5977592cd0643fab9184f8684c732cb64345f40fe374d12",
+      "text": "S053-alt.txt",
+      "textDigest": "575eaa499f2dbafe576ccb5dabdb636e63e5b241c4c9fe135999d27cc32ce6b3",
+      "lines": 215
+    },
+    "S054": {
+      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues/nircam-1-f-noise-removal-methods",
+      "downloaded": "2026-12-28T13:30:57+00:00",
+      "format": "html",
+      "original": "S054.html.gz",
+      "size": 588184,
+      "digest": "3c3fd16ad2e202103482241daeab39e5801aad03c489614858435851fe94ac71",
+      "text": "S054.txt",
+      "textDigest": "9f7f1e2d9c3f73dc484b2eccf42c871a1eb310bd55413f2caccdae95311e721d",
+      "lines": 230
+    },
+    "S055": {
+      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues",
+      "downloaded": "2026-12-28T13:31:01+00:00",
+      "format": "html",
+      "original": "S055.html.gz",
+      "size": 558873,
+      "digest": "61ce60f949575e31621d5ee7703527aa69511e6b5cce052cf20e6071398ed1eb",
+      "text": "S055.txt",
+      "textDigest": "3b3e4238b21ff8ae5272c2e4fb283fc307f361836b1c1959d31a0403f1c55871",
+      "lines": 113
+    },
+    "S056": {
+      "url": "https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-instrumentation/miri-detector-overview/miri-detector-performance",
+      "downloaded": "2026-12-28T13:31:08+00:00",
+      "format": "html",
+      "original": "S056.html.gz",
+      "size": 541775,
+      "digest": "ea3046bff6ca307824e347c947190e67c665e44a725e920206bc47c79ff2680a",
+      "text": "S056.txt",
+      "textDigest": "1fed90234d0e12d50a78499edaff6cb0adf6b5dea93c4764dd1535f81fd27f6b",
+      "lines": 58
+    },
+    "S057": {
+      "url": "https://jwst-docs.stsci.edu/known-issues/miri-known-issues/miri-mrs-known-issues",
+      "downloaded": "2026-12-28T13:31:13+00:00",
+      "format": "html",
+      "original": "S057.html.gz",
+      "size": 621086,
+      "digest": "92fcb2d2e3230f0603362105b9cff5a0d77990afaea94bee2677838972688305",
+      "text": "S057.txt",
+      "textDigest": "91e5b766eb51ab91edacbe864bac5eba50d2ca2153600f93ac5276b4a3bcd4eb",
+      "lines": 220
+    },
+    "S058": {
+      "url": "https://jwst-docs.stsci.edu/known-issues/nirspec-known-issues/nirspec-ifu-known-issues",
+      "downloaded": "2026-12-28T13:31:18+00:00",
+      "format": "html",
+      "original": "S058.html.gz",
+      "size": 596831,
+      "digest": "8270652c898a657903360ef11f89a0c69aff6dfdd1be7ccd494db7485a0759d5",
+      "text": "S058.txt",
+      "textDigest": "f53029d03a80a0d991c0df2990b2ed41eaca8a3e9a3fb06a747ee94ced4c65e6",
+      "lines": 216
+    },
+    "S059": {
+      "url": "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-9-uvis-charge-transfer-efficiency",
+      "downloaded": "2026-12-28T13:31:08+00:00",
+      "format": "html",
+      "original": "S059.html.gz",
+      "size": 236721,
+      "digest": "f118ce386079e016d86bc3221d26181be46c193e3488d8f1edc62076168cd8de",
+      "text": "S059.txt",
+      "textDigest": "6b1e0b5c651d3b3bb750de04a481c7be81215bb5bef383e97dccb27fe0b37125",
+      "lines": 430
+    },
+    "S060": {
+      "url": "https://hst-docs.stsci.edu/wfc3dhb/chapter-8-persistence-in-wfc3-ir/8-1-persistence-in-wfc3-ir",
+      "downloaded": "2026-12-28T13:31:13+00:00",
+      "format": "html",
+      "original": "S060.html.gz",
+      "size": 148021,
+      "digest": "663f17fe508faeccf3471ea184e1ea5ea674ebb357cb61987a5d2ccc63237d52",
+      "text": "S060.txt",
+      "textDigest": "276d31de3b95127a16a014d0ec54edde37e0fac7642cdabbf7ae0d191e6211e1",
+      "lines": 164
+    },
+    "S061": {
+      "url": "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/calibrationfiles/pixelphase/",
+      "downloaded": "2026-12-28T13:31:54+00:00",
+      "format": "html",
+      "original": "S061.html.gz",
+      "size": 8743,
+      "digest": "d03c8541f803bfbb8528c50daf77177e3fde0d984150bf44f2981753edafa1d2",
+      "text": "S061.txt",
+      "textDigest": "4a0c61b3f4e57b5d8e06a7a2749db9f5e311f0802e2d414f3e8aecec1499f190",
+      "lines": 53
+    },
+    "S062": {
+      "url": "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/iracinstrumenthandbook/IRAC_Instrument_Handbook.pdf",
+      "downloaded": "2026-12-28T13:32:25+00:00",
+      "format": "pdf",
+      "original": "S062.pdf",
+      "size": 30265846,
+      "digest": "5f5eab7dfc668a19da560ff0c1ce1dc14f84167f4f7ad10239753c49f10e4cb1",
+      "text": "S062.pages.json.gz",
+      "textDigest": "22849b62e35a7d164d582caf2c9646d4114cdb447220a53d170bc2d500bb0a88",
+      "pages": 319
+    },
+    "S063": {
+      "url": "https://irsa.ipac.caltech.edu/IRASdocs/surveys/sss_format.html",
+      "downloaded": "2026-12-28T13:32:27+00:00",
+      "format": "html",
+      "original": "S063.html.gz",
+      "size": 37523,
+      "digest": "5c7b6f41803cbe28216d670a82740362f634f89e9301b326337085770e281390",
+      "text": "S063.txt",
+      "textDigest": "51d0149f7dc80b311fd791be18500acbbe1e7801bfecf2f3690f59b5dc3e3cbf",
+      "lines": 732
+    },
+    "S064": {
+      "url": "https://arxiv.org/pdf/1211.4257",
+      "downloaded": "2026-12-28T13:32:42+00:00",
+      "format": "pdf",
+      "original": "S064.pdf",
+      "size": 6632654,
+      "digest": "8a814fef9bacdb2f52b88be888919b73f457617d599d678b0982c34004a17466",
+      "text": "S064.pages.json.gz",
+      "textDigest": "a2eae9c7022f09b0aafb7c7f8091777b4116a7db02256607c7c1a78c2a048ef4",
+      "pages": 32
+    },
+    "S064-alt": {
+      "url": "https://irsa.ipac.caltech.edu/data/Herschel/docs/nhsc/pacs/PACS-phot-Hipe12.0-tutorial.pdf",
+      "downloaded": "2026-12-28T13:32:29+00:00",
+      "format": "pdf",
+      "original": "S064-alt.pdf",
+      "size": 3061752,
+      "digest": "5e89811e284cac3772471dcfdcf1368f8b7b16c0f8266abbd37aadc057efef23",
+      "text": "S064-alt.pages.json.gz",
+      "textDigest": "a7d95a84c8106831f51938deeccbe9aadc683b6a251551769e2000693726e637",
+      "pages": 43
+    },
+    "S065": {
+      "url": "https://galex.stsci.edu/gr6/?page=ddfaq",
+      "downloaded": "2026-12-28T13:35:26+00:00",
+      "format": "html",
+      "original": "S065.html.gz",
+      "size": 124377,
+      "digest": "5ab886dd87bb8e93c466a96d1313ab275ade7a560d4f17daac3398c6fc8bb7fa",
+      "text": "S065.txt",
+      "textDigest": "3dd3eda16d62429dc09305b343c85990174de37b46fbc71460fc70185f27feb2",
+      "lines": 733
+    },
+    "S066": {
+      "url": "https://galex.stsci.edu/doc/CTM/wiki/Public_documentation/Chapter_103.html",
+      "downloaded": "2026-12-28T13:35:29+00:00",
+      "format": "html",
+      "original": "S066.html.gz",
+      "size": 28211,
+      "digest": "897954f8971a59fd75ea257895b6a35d328fecfe25ae52cca2ec9d50021a315e",
+      "text": "S066.txt",
+      "textDigest": "0d5114af43db8b23ae4739023521715b6039a5e1b884aa82709aa3dc49b36353",
+      "lines": 109
+    },
+    "S067": {
+      "url": "https://www.swift.ac.uk/analysis/xrt/xrtpileup.php",
+      "downloaded": "2026-12-28T13:31:29+00:00",
+      "format": "html",
+      "original": "S067.html.gz",
+      "size": 19971,
+      "digest": "0e684e78661a68b6f0d81cb2bf9570dd95d99b70cb6318ba8a224a0990a36909",
+      "text": "S067.txt",
+      "textDigest": "cfa030529d6d1ed0cd4681942e7c63998ac3c0cdc840c5ecbab891ce343e86ee",
+      "lines": 212
+    },
+    "S068": {
+      "url": "https://swift.gsfc.nasa.gov/caldb/docs/uvot/uvotcaldb_sss_02b.pdf",
+      "downloaded": "2026-12-28T13:31:55+00:00",
+      "format": "pdf",
+      "original": "S068.pdf",
+      "size": 5262631,
+      "digest": "3192aa788f44a9dfd2f79c2e1b7c6b5ac65c251fc16356ebcfa95fc218ada077",
+      "text": "S068.pages.json.gz",
+      "textDigest": "022fd9f5beb57a4ca5c94605c8ce7ec7d5a526acc30e88a69eb7f5489e2d8666",
+      "pages": 23
+    },
+    "S068-alt": {
+      "url": "https://swift.gsfc.nasa.gov/analysis/uvot_digest/sss_check.html",
+      "downloaded": "2026-12-28T13:31:56+00:00",
+      "format": "html",
+      "original": "S068-alt.html.gz",
+      "size": 11089,
+      "digest": "17488cef9cae71f1e61c153f568d5e4eacc985aeac125721dad4bb04d2a8496a",
+      "text": "S068-alt.txt",
+      "textDigest": "eb0128e0438b63ca2ff773ab2047f92f52ed2a5cf64e76209413c0318c3d93ba",
+      "lines": 48
+    },
+    "S069": {
+      "url": "https://cxc.harvard.edu/cal/Acis/Papers/wing_analysis_rev1b.pdf",
+      "downloaded": "2026-12-28T13:31:19+00:00",
+      "format": "pdf",
+      "original": "S069.pdf",
+      "size": 1410472,
+      "digest": "2710508e3d542e8e8f8f92cef10240a073853af39b48cad73f2ff1538a1b579c",
+      "text": "S069.pages.json.gz",
+      "textDigest": "fcbc7552b3c682123a9b9eb7fbf89bbaab2881727d3479f9c843b80d8a5e32ee",
+      "pages": 43
+    },
+    "S070": {
+      "url": "https://cxc.harvard.edu/ciao/threads/streakextract/index.html",
+      "downloaded": "2026-12-28T13:31:21+00:00",
+      "format": "html",
+      "original": "S070.html.gz",
+      "size": 44206,
+      "digest": "f14113a874526333285ccdb05643edaf7591ab6e4e8bc49a2b7c0a79a11a3809",
+      "text": "S070.txt",
+      "textDigest": "7bd8d7441a7f4c12df36631da334af170f45464172e3321b688150e8070ceff0",
+      "lines": 578
+    },
+    "S071": {
+      "url": "https://xmm-tools.cosmos.esa.int/external/xmm_user_support/documentation/sas_usg/USG/epicpileup.html",
+      "downloaded": "2026-12-28T13:31:31+00:00",
+      "format": "html",
+      "original": "S071.html.gz",
+      "size": 10842,
+      "digest": "bd843559407fcab937e2b00385f5aed353d2c699fe40eb414c10b81ceaa46fa5",
+      "text": "S071.txt",
+      "textDigest": "2f82eeaf73e2dc4d65bb031149897d386a40980eb3e573ff66e582aa09017d3b",
+      "lines": 95
+    },
+    "S072": {
+      "url": "https://xmmweb.esac.esa.int/docs/documents/CAL-TN-0018.pdf",
+      "downloaded": "2026-12-28T13:31:48+00:00",
+      "format": "pdf",
+      "original": "S072.pdf",
+      "size": 7262307,
+      "digest": "f18ae2edeb885019a824074d5f3f26dd9ec26fa20b129739c37883a66ee07404",
+      "text": "S072.pages.json.gz",
+      "textDigest": "eb215aaf3ebf6c5a63ac85dc9e6b0b826c607b9c752b5eba45fd29fe987c0d48",
+      "pages": 38
+    },
+    "S073": {
+      "url": "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1main.html",
+      "downloaded": "2026-12-28T13:31:03+00:00",
+      "format": "html",
+      "original": "S073.html.gz",
+      "size": 59034,
+      "digest": "0d1932cb1e8ab2f9090cdb54b2abe8e51fa7ae01b6dff3c39dc9e08ca72db2c2",
+      "text": "S073.txt",
+      "textDigest": "0d42be5fa631a7112837a5f6d406084e889c955a94853e7d5b6b0665058e94c4",
+      "lines": 903
+    },
+    "S073-alt": {
+      "url": "https://arxiv.org/pdf/2401.17274",
+      "downloaded": "2026-12-28T13:32:44+00:00",
+      "format": "pdf",
+      "original": "S073-alt.pdf",
+      "size": 7029286,
+      "digest": "b1c205f6947fefe66eafc3ce540a4f8ec07dfd5f5bc3e5eddf9930c6747060f0",
+      "text": "S073-alt.pages.json.gz",
+      "textDigest": "832a066cc595b7ccd28e117229d1d0752449735d2247f26abb1ff84d207e2f3b",
+      "pages": 39
+    },
+    "S074": {
+      "url": "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1hard.html",
+      "downloaded": "2026-12-28T13:31:04+00:00",
+      "format": "html",
+      "original": "S074.html.gz",
+      "size": 31489,
+      "digest": "cba2f234ed9e8aed0550c7103fe6205306e2cb41e1e835669a3c793476454a74",
+      "text": "S074.txt",
+      "textDigest": "56997c3607db35bba76ea5fe524da2bd48c329ba1033c80915b05dfbb8e8f1d2",
+      "lines": 434
+    },
+    "S075": {
+      "url": "https://heasarc.gsfc.nasa.gov/docs/nustar/NuSTAR_observatory_guide-v1.0.pdf",
+      "downloaded": "2026-12-28T13:31:58+00:00",
+      "format": "pdf",
+      "original": "S075.pdf",
+      "size": 6299184,
+      "digest": "6516c344729b109ed63cd3021ded0af2f616a006164e104be9198548d209016e",
+      "text": "S075.pages.json.gz",
+      "textDigest": "02bd2c7bbe17e6e5469f61f39ae5843343982637d7ddc584769e859b04ea492c",
+      "pages": 48
+    },
+    "S076": {
+      "url": "https://fermi.gsfc.nasa.gov/ssc/data/access/lat/8yr_catalog/4FGL_Catalog_accepted.pdf",
+      "downloaded": "2026-12-28T13:31:53+00:00",
+      "format": "pdf",
+      "original": "S076.pdf",
+      "size": 1339778,
+      "digest": "026a574745d58472e78dba61d3c8093d4b898f4338ddec3d613f7c12dcb90e93",
+      "text": "S076.pages.json.gz",
+      "textDigest": "0d7a81fc760b8440bb70be1fdeaa8706c6012d4bcdbde388fa7518296f43ac40",
+      "pages": 51
+    },
+    "S077": {
+      "url": "https://almascience.eso.org/proposing/learn-more",
+      "downloaded": "2026-12-28T13:31:52+00:00",
+      "format": "html",
+      "original": "S077.html.gz",
+      "size": 70513,
+      "digest": "c1562c0516ece0864ebf621bf5c81688bf214f4c9aebba737310a3cbf28050a6",
+      "text": "S077.txt",
+      "textDigest": "59e4d5f7110a9904f55f3a4832756a5f8bb1ab92836a6c2260c4ae8da2b6cf56",
+      "lines": 233
+    },
+    "S077-alt": {
+      "url": "https://almascience.nao.ac.jp/proposing/learn-more",
+      "downloaded": "2026-12-28T13:32:03+00:00",
+      "format": "html",
+      "original": "S077-alt.html.gz",
+      "size": 72061,
+      "digest": "76b0a5dcd3c452336b04686cb82f65d5544294f12663a3c8b712dff8b80a92aa",
+      "text": "S077-alt.txt",
+      "textDigest": "1b69da4aecf1bd8b530e7047a114bbd8f3a5b0a2286d56048515891959bc1496",
+      "lines": 241
+    },
+    "S078": {
+      "url": "https://arxiv.org/pdf/2006.08551",
+      "downloaded": "2026-12-28T13:32:49+00:00",
+      "format": "pdf",
+      "original": "S078.pdf",
+      "size": 9964052,
+      "digest": "302da6da01e5acaf2e0ab119b14a6ca871cbfa165dfee6da474595db5ea70361",
+      "text": "S078.pages.json.gz",
+      "textDigest": "01c190fe66f95b8938807057ecc6b47d09efef29651cc941bc95dc5826f73594",
+      "pages": 13
+    },
+    "S078-alt": {
+      "url": "https://arxiv.org/pdf/0805.0834",
+      "downloaded": "2026-12-28T13:32:50+00:00",
+      "format": "pdf",
+      "original": "S078-alt.pdf",
+      "size": 887156,
+      "digest": "a99dbb7e1ba2e0f4737928f3ef9370caa53accb821e24ad3223ef54ac47b5c04",
+      "text": "S078-alt.pages.json.gz",
+      "textDigest": "4e8007b8f75e565d38695104a676578ff7b09a6dda65f427c1dc6fc3e5e7e503",
+      "pages": 11
+    },
+    "S079": {
+      "url": "https://arxiv.org/pdf/2606.27414",
+      "downloaded": "2026-12-28T13:32:56+00:00",
+      "format": "pdf",
+      "original": "S079.pdf",
+      "size": 2486343,
+      "digest": "8412920fbe94750d3684ecd415ab893ea3f46a2074d547e428f2b5b1b7394049",
+      "text": "S079.pages.json.gz",
+      "textDigest": "09ee3c0ec279b16fdf7fdb54994d83542a60225ee479c55a36ccc33469f18bbb",
+      "pages": 17
+    },
+    "S080": {
+      "url": "https://www.lofar-surveys.org/dr2_release.html",
+      "downloaded": "2026-12-28T13:31:58+00:00",
+      "format": "html",
+      "original": "S080.html.gz",
+      "size": 654349,
+      "digest": "d11892b0b1bbc4c93c52f8913dacc7ac018b6015ebc85ec697882ec6052677b3",
+      "text": "S080.txt",
+      "textDigest": "70b563e60a0d07156f3ec629a7a3eb4a5577a26ca7f90ddd42e8b2cb223749a0",
+      "lines": 908
+    },
+    "S081": {
+      "url": "https://arxiv.org/pdf/1807.06208",
+      "downloaded": "2026-12-28T13:35:42+00:00",
+      "format": "pdf",
+      "original": "S081.pdf",
+      "size": 105561306,
+      "digest": "628691a64a3796ee78bc905afbf3a9024f3ef0cdc12db81da325cd8deba37419",
+      "text": "S081.pages.json.gz",
+      "textDigest": "e953dcd3a76d8e7f6f2469a68294082845f29bb69da4b94ffd00ad13c02a6235",
+      "pages": 76
+    },
+    "S082": {
+      "url": "https://arxiv.org/pdf/2106.07653",
+      "downloaded": "2026-12-28T13:33:07+00:00",
+      "format": "pdf",
+      "original": "S082.pdf",
+      "size": 1645688,
+      "digest": "bb7d3be4d82c6cb3f2edce299f0641caacedb5b97a1e8766ff1af1888e22c680",
+      "text": "S082.pages.json.gz",
+      "textDigest": "b5909162d54d8dda7d4d4bb5731669ec6b981eb1ad694c8d9b4448c2e11e7c35",
+      "pages": 23
+    },
+    "S083": {
+      "url": "https://arxiv.org/pdf/1703.09824",
+      "downloaded": "2026-12-28T13:33:10+00:00",
+      "format": "pdf",
+      "original": "S083.pdf",
+      "size": 1604655,
+      "digest": "fe8c5ea41f02dcfdd889d9301b926863ab82eb396882b68dbdd32b68ddcea886",
+      "text": "S083.pages.json.gz",
+      "textDigest": "e4942bbc1a6f83ac4a4ca272a5f0057703eb4fa1a4ab466efa689b7ad2688485",
+      "pages": 55
+    },
+    "S084": {
+      "url": "https://arxiv.org/pdf/1008.4686",
+      "downloaded": "2026-12-28T13:33:13+00:00",
+      "format": "pdf",
+      "original": "S084.pdf",
+      "size": 1528118,
+      "digest": "6962910b6248805a253ff3434484cdd8505eb09b5a6193f8a5acd262849d4082",
+      "text": "S084.pages.json.gz",
+      "textDigest": "3579b2565b63f486ee266fa99d4cc40d31bd2cfaa0f0625fe4b0a0a211382d0c",
+      "pages": 55
+    }
+  },
+  "locations": {
+    "2M-01": {
+      "document": "S049",
+      "position": 387,
+      "term": "cc_flg"
+    },
+    "2M-02": {
+      "document": "S050",
+      "position": 6,
+      "term": "confusion"
+    },
+    "AL-01": {
+      "document": "S077",
+      "position": 92,
+      "term": "Maximum Recoverable Scale"
+    },
+    "AP-01": {
+      "document": "S043",
+      "position": 1,
+      "term": "surface gravity"
+    },
+    "AP-02": {
+      "document": "S044",
+      "position": 23,
+      "term": "flag_bad"
+    },
+    "AP-03": {
+      "document": "S045",
+      "position": 23,
+      "term": "FERRE"
+    },
+    "AS-01": {
+      "document": "S021",
+      "position": 4,
+      "term": "blending"
+    },
+    "AS-02": {
+      "document": "S022",
+      "position": 2,
+      "term": "saturation"
+    },
+    "AT-01": {
+      "document": "S023",
+      "position": 3,
+      "term": "control light curves"
+    },
+    "CH-01": {
+      "document": "S069",
+      "position": 21,
+      "term": "pileup"
+    },
+    "CH-02": {
+      "document": "S070",
+      "position": 1,
+      "term": "readout streak"
+    },
+    "CR-01": {
+      "document": "S030",
+      "position": 1,
+      "term": "periodic variables"
+    },
+    "DE-01": {
+      "document": "S038",
+      "position": 7,
+      "term": "morphological"
+    },
+    "DI-01": {
+      "document": "S047",
+      "position": 9,
+      "term": "ZWARN"
+    },
+    "DI-02": {
+      "document": "S048",
+      "position": 26,
+      "term": "DELTACHI2"
+    },
+    "ER-01": {
+      "document": "S073",
+      "position": 862,
+      "term": "FLAG_SP_BPS"
+    },
+    "ER-02": {
+      "document": "S074",
+      "position": 418,
+      "term": "FLAG_OPT"
+    },
+    "EU-01": {
+      "document": "S039",
+      "position": 1,
+      "term": "surface brightness"
+    },
+    "FE-01": {
+      "document": "S076",
+      "position": 24,
+      "term": "diffuse model"
+    },
+    "GA-01": {
+      "document": "S001",
+      "position": 77,
+      "term": "spearman_corr_ipd_g_fov"
+    },
+    "GA-02": {
+      "document": "S002",
+      "position": 35,
+      "term": "phot_g_corr_ipd"
+    },
+    "GA-03": {
+      "document": "S002",
+      "position": 86,
+      "term": "astro_circ_freq"
+    },
+    "GA-04": {
+      "document": "S003",
+      "position": 1,
+      "term": "ecliptic latitude"
+    },
+    "GA-05": {
+      "document": "S004",
+      "position": 2,
+      "term": "RUWE"
+    },
+    "GA-06": {
+      "document": "S005",
+      "position": 15,
+      "term": "contaminated or blended"
+    },
+    "GA-07": {
+      "document": "S006",
+      "position": 1,
+      "term": "covariance"
+    },
+    "GA-08": {
+      "document": "S007",
+      "position": 1,
+      "term": "metallicity"
+    },
+    "GA-09": {
+      "document": "S008",
+      "position": 1,
+      "term": "selection"
+    },
+    "GA-10": {
+      "document": "S009",
+      "position": 109,
+      "term": "rv_invalid_reason"
+    },
+    "GA-11": {
+      "document": "S010",
+      "position": 72,
+      "term": "emission_lines"
+    },
+    "GA-12": {
+      "document": "S026",
+      "position": 1,
+      "term": "color"
+    },
+    "GA-13": {
+      "document": "S027",
+      "position": 3,
+      "term": "radial velocities"
+    },
+    "GEN-01": {
+      "document": "S082",
+      "position": 1,
+      "term": "selection function"
+    },
+    "GEN-02": {
+      "document": "S083",
+      "position": 12,
+      "term": "alias"
+    },
+    "GEN-03": {
+      "document": "S084",
+      "position": 1,
+      "term": "uncertainties"
+    },
+    "GL-01": {
+      "document": "S046",
+      "position": 33,
+      "term": "flag_sp"
+    },
+    "GX-01": {
+      "document": "S065",
+      "position": 140,
+      "term": "artifact"
+    },
+    "GX-02": {
+      "document": "S066",
+      "position": 10,
+      "term": "saturation"
+    },
+    "HP-01": {
+      "document": "S064",
+      "position": 1,
+      "term": "masking"
+    },
+    "HS-01": {
+      "document": "S034",
+      "position": 11,
+      "term": "deblend"
+    },
+    "HS-02": {
+      "document": "S035",
+      "position": 17,
+      "term": "cmodel"
+    },
+    "HSX-01": {
+      "document": "S059",
+      "position": 22,
+      "term": "post-flash"
+    },
+    "HSX-02": {
+      "document": "S060",
+      "position": 1,
+      "term": "persistence"
+    },
+    "IA-01": {
+      "document": "S063",
+      "position": 612,
+      "term": "cirrus"
+    },
+    "JW-01": {
+      "document": "S054",
+      "position": 1,
+      "term": "1/f"
+    },
+    "JW-02": {
+      "document": "S055",
+      "position": 18,
+      "term": "snowball"
+    },
+    "JW-03": {
+      "document": "S056",
+      "position": 13,
+      "term": "persistence"
+    },
+    "JW-04": {
+      "document": "S057",
+      "position": 36,
+      "term": "fringe"
+    },
+    "JW-05": {
+      "document": "S058",
+      "position": 45,
+      "term": "leak"
+    },
+    "K2-01": {
+      "document": "S019",
+      "position": 13,
+      "term": "thruster"
+    },
+    "K2-02": {
+      "document": "S019",
+      "position": 43,
+      "term": "harmonics"
+    },
+    "KP-01": {
+      "document": "S018",
+      "position": 22,
+      "term": "rolling band contamination diagnostic"
+    },
+    "LA-01": {
+      "document": "S040",
+      "position": 43,
+      "term": "andmask"
+    },
+    "LA-02": {
+      "document": "S040",
+      "position": 288,
+      "term": "PCA"
+    },
+    "LA-03": {
+      "document": "S041",
+      "position": 524,
+      "term": "rv_br_flag"
+    },
+    "LA-04": {
+      "document": "S042",
+      "position": 1,
+      "term": "spectrograph"
+    },
+    "LF-01": {
+      "document": "S080",
+      "position": 60,
+      "term": "flux scale"
+    },
+    "LS-01": {
+      "document": "S033",
+      "position": 71,
+      "term": "WISEM2"
+    },
+    "LS-02": {
+      "document": "S033",
+      "position": 210,
+      "term": "ANYMASK"
+    },
+    "NS-01": {
+      "document": "S075",
+      "position": 14,
+      "term": "stray light"
+    },
+    "OG-01": {
+      "document": "S024",
+      "position": 5,
+      "term": "blending"
+    },
+    "PL-01": {
+      "document": "S081",
+      "position": 1,
+      "term": "end-to-end"
+    },
+    "PS-01": {
+      "document": "S031",
+      "position": 50,
+      "term": "warp"
+    },
+    "PS-02": {
+      "document": "S032",
+      "position": 52,
+      "term": "Detection Flags"
+    },
+    "RU-01": {
+      "document": "S025",
+      "position": 9,
+      "term": "crowding"
+    },
+    "SD-01": {
+      "document": "S036",
+      "position": 175,
+      "term": "saturated"
+    },
+    "SD-02": {
+      "document": "S037",
+      "position": 67,
+      "term": "ZWARNING"
+    },
+    "SP-01": {
+      "document": "S061",
+      "position": 17,
+      "term": "pixel phase"
+    },
+    "SP-02": {
+      "document": "S062",
+      "position": 136,
+      "term": "banding"
+    },
+    "SW-01": {
+      "document": "S067",
+      "position": 143,
+      "term": "annulus"
+    },
+    "SW-02": {
+      "document": "S068",
+      "position": 2,
+      "term": "sensitivity"
+    },
+    "TE-01": {
+      "document": "S015",
+      "position": 218,
+      "term": "PDCSAP"
+    },
+    "TE-02": {
+      "document": "S016",
+      "position": 2045,
+      "term": "quality"
+    },
+    "TE-03": {
+      "document": "S017",
+      "position": 1,
+      "term": "TGLC"
+    },
+    "TM-01": {
+      "document": "S029",
+      "position": 2,
+      "term": "band"
+    },
+    "VL-01": {
+      "document": "S078",
+      "position": 2,
+      "term": "deconvolution"
+    },
+    "VS-01": {
+      "document": "S079",
+      "position": 5,
+      "term": "Epoch 1.1"
+    },
+    "VV-01": {
+      "document": "S051",
+      "position": 76,
+      "term": "saturat"
+    },
+    "WI-01": {
+      "document": "S052",
+      "position": 48,
+      "term": "artifact"
+    },
+    "WI-02": {
+      "document": "S053",
+      "position": 73,
+      "term": "SAA_SEP"
+    },
+    "XM-01": {
+      "document": "S071",
+      "position": 26,
+      "term": "epatplot"
+    },
+    "XM-02": {
+      "document": "S072",
+      "position": 20,
+      "term": "soft proton"
+    },
+    "ZT-01": {
+      "document": "S011",
+      "position": 78,
+      "term": "BIT05"
+    },
+    "ZT-02": {
+      "document": "S011",
+      "position": 78,
+      "term": "BIT06"
+    },
+    "ZT-03": {
+      "document": "S012",
+      "position": 15,
+      "term": "catflags"
+    },
+    "ZT-04": {
+      "document": "S013",
+      "position": 12,
+      "term": "upper limits"
+    },
+    "ZT-05": {
+      "document": "S014",
+      "position": 13,
+      "term": "forcediffimfluxunc"
+    },
+    "ZT-06": {
+      "document": "S013",
+      "position": 9,
+      "term": "pcolor"
+    },
+    "ZT-07": {
+      "document": "S013",
+      "position": 4,
+      "term": "zeropoint"
+    }
+  }
+}
