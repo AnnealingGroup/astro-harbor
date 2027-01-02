@@ -491,8 +491,16 @@ async def task_authoring_leaderboard(
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
         )
     ).all()
-    owner_by_id = {int(pkg.id): int(pkg.user_id) for pkg, _ in rows}
-    parent_map = {int(pkg.id): pkg.parent_submission_id for pkg, _ in rows}
+    owner_by_id = {
+        int(getattr(pkg, "id")): int(getattr(pkg, "user_id"))
+        for pkg, _ in rows
+        if getattr(pkg, "id", None) is not None and getattr(pkg, "user_id", None) is not None
+    }
+    parent_map = {
+        int(getattr(pkg, "id")): getattr(pkg, "parent_submission_id", None)
+        for pkg, _ in rows
+        if getattr(pkg, "id", None) is not None
+    }
     missing_parents = {int(pid) for pid in parent_map.values() if pid is not None and int(pid) not in owner_by_id}
     if missing_parents:
         extra_rows = (
@@ -516,14 +524,19 @@ async def task_authoring_leaderboard(
         return cur
 
     def _is_third_party_fork(pkg: TaskPackageSubmission) -> bool:
-        if pkg.parent_submission_id is None:
+        par_id = getattr(pkg, "parent_submission_id", None)
+        if par_id is None:
             return False
-        root_id = _root_id_of(pkg.id)
+        pkg_id = getattr(pkg, "id", None)
+        if pkg_id is None:
+            return False
+        root_id = _root_id_of(int(pkg_id))
         root_owner = owner_by_id.get(root_id)
-        if root_owner is not None and root_owner != pkg.user_id:
+        pkg_uid = getattr(pkg, "user_id", None)
+        if root_owner is not None and root_owner != pkg_uid:
             return True
-        tags = pkg.tags_json if isinstance(pkg.tags_json, list) else []
-        return "review-fork" in tags and root_owner != pkg.user_id
+        tags = getattr(pkg, "tags_json", None)
+        return isinstance(tags, list) and "review-fork" in tags and root_owner != pkg_uid
 
     # Protect original authors on the "提出问题榜": third-party forks belong to the Solution Improvers board.
     ranked_rows = [
