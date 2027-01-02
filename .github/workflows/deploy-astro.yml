@@ -309,8 +309,7 @@ jobs:
             "/api/v1/task-authoring/governance" \
             "/api/v1/task-authoring/bank?limit=5" \
             "/api/v1/reviews/leaderboard?limit=5"; do
-            BODY="$("${CURL_OK[@]}" "${ASTRO_BASE_URL}${ep}")"
-            python3 -c 'import json,sys; json.loads(sys.argv[1])' "$BODY"
+            "${CURL_OK[@]}" "${ASTRO_BASE_URL}${ep}" | python3 -c 'import json,sys; json.load(sys.stdin)'
             echo "Core API OK: ${ep}"
           done
 
