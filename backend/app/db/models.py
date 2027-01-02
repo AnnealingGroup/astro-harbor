@@ -320,6 +320,30 @@ class TaskCommunityReview(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class TaskSolutionSubmission(Base):
+    """Standalone solution submission evaluated against an existing public bank task's original verifier."""
+
+    __tablename__ = "task_solution_submissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_submission_id: Mapped[int] = mapped_column(ForeignKey("task_package_submissions.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    summary: Mapped[str] = mapped_column(String(500), default="")
+    solution_filename: Mapped[str] = mapped_column(String(200), default="solve.sh")
+    solution_uri: Mapped[str] = mapped_column(String(512), default="")
+    solution_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    solution_sha256: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32), default="QUEUED", index=True)  # QUEUED|RUNNING|COMPLETED|FAILED
+    reward: Mapped[float | None] = mapped_column(Float, nullable=True)
+    baseline_reward: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reward_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    improvement_points: Mapped[float] = mapped_column(Float, default=0.0)
+    metrics_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class PipelinePatchRule(Base):
     """Stage 4: Editor / RSI Loop forward-compatible Checklist patch rules (e.g. D1: 题目过于简单 -5)."""
 

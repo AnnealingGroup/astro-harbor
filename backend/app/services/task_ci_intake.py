@@ -122,3 +122,74 @@ def push_task_package_to_ci(
         return branch, commit_sha
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def push_solution_eval_to_ci(
+    *,
+    repo_url: str,
+    git_user: str,
+    git_token: str,
+    callback_url: str,
+    solution_submission_id: int,
+    task_submission_id: int,
+    task_slug: str,
+    solution_sha256: str,
+    files: dict[str, bytes],
+) -> tuple[str, str]:
+    """Commit original task package with replacement solution/ to internal Forgejo for isolated verifier scoring."""
+    if not repo_url or not git_token:
+        raise RuntimeError("Internal CI Git repository URL or token is not configured")
+
+    safe_slug = re.sub(r"[^a-z0-9-]+", "-", task_slug.lower()).strip("-")[:40] or f"task-{task_submission_id}"
+    branch = f"submissions/sol-{solution_submission_id}-{safe_slug}"
+    auth_url = _build_auth_repo_url(repo_url, git_user or "oushigang", git_token)
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix=f"astro_sol_ci_{solution_submission_id}_"))
+    try:
+        repo_dir = tmp_dir / "repo"
+        _run_git(["clone", "--depth", "1", "--branch", "main", auth_url, str(repo_dir)], cwd=tmp_dir, token=git_token)
+        _run_git(["config", "user.name", "Annealing CI Intake"], cwd=repo_dir, token=git_token)
+        _run_git(["config", "user.email", "ci-intake@annealing.cn"], cwd=repo_dir, token=git_token)
+        _run_git(["checkout", "-B", branch], cwd=repo_dir, token=git_token)
+
+        sub_dir = repo_dir / "submissions" / f"sol-{solution_submission_id}"
+        if sub_dir.exists():
+            shutil.rmtree(sub_dir)
+        task_dir = sub_dir / "task"
+        task_dir.mkdir(parents=True, exist_ok=True)
+
+        meta: dict[str, object] = {
+            "mode": "solution_eval",
+            "solution_submission_id": solution_submission_id,
+            "task_submission_id": task_submission_id,
+            "task_slug": safe_slug,
+            "solution_sha256": solution_sha256,
+            "callback_url": callback_url,
+        }
+        (sub_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        for rel_path, content in files.items():
+            target = (task_dir / rel_path).resolve()
+            if not str(target).startswith(str(task_dir.resolve()) + os.sep):
+                raise ValueError(f"Unsafe path rejected during solution CI intake: {rel_path}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+
+        _run_git(["add", "-A"], cwd=repo_dir, token=git_token)
+        _run_git(
+            ["commit", "-m", f"intake(sol-{solution_submission_id}): task #{task_submission_id} ({safe_slug})"],
+            cwd=repo_dir,
+            token=git_token,
+        )
+        commit_sha = _run_git(["rev-parse", "--short", "HEAD"], cwd=repo_dir, token=git_token)
+        _run_git(["push", "--force", "origin", branch], cwd=repo_dir, token=git_token, timeout=90)
+        logger.info(
+            "Dispatched solution #%s for task #%s to internal CI branch %s @ %s",
+            solution_submission_id,
+            task_submission_id,
+            branch,
+            commit_sha,
+        )
+        return branch, commit_sha
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)

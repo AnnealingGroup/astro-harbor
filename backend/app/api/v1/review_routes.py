@@ -3,13 +3,17 @@ Editor Arbitration, RSI Loop Patch Rules, Science Team Notes, Contestant Appeals
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import io
+import logging
 import re
 import secrets
+import zipfile
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
@@ -21,6 +25,7 @@ from backend.app.api.v1.authoring_routes import _serialize_package, run_task_pac
 from backend.app.api.v1.deps import get_current_user, get_optional_user
 from backend.app.config import settings
 from backend.app.utils.time import iso_beijing
+from backend.app.db import session as db_session
 from backend.app.db.models import (
     AdminAuditLog,
     LeaderboardRefreshRun,
@@ -30,6 +35,7 @@ from backend.app.db.models import (
     SubmissionAppeal,
     TaskCommunityReview,
     TaskPackageSubmission,
+    TaskSolutionSubmission,
     User,
     utcnow,
 )
@@ -46,10 +52,14 @@ from backend.app.services.review_governance import (
     save_governance_config,
 )
 from backend.app.services.storage import LocalArtifactStore
+from backend.app.services.task_authoring import _shell_syntax, extract_package_files
+from backend.app.services.task_ci_intake import push_solution_eval_to_ci
 from backend.app.services.teams import get_team_map_for_users
 
 review_router = APIRouter(prefix="/api/v1", tags=["review-governance"])
 _store = LocalArtifactStore(settings.artifacts_dir)
+_logger = logging.getLogger(__name__)
+_SOL_NET_RE = re.compile(r"\b(curl|wget|nc|ncat|ssh|scp|rsync|ftp|telnet)\b")
 
 
 def _iso(dt: Any) -> str | None:
@@ -314,6 +324,341 @@ async def download_public_bank_bundle(
 
 
 # ---------------------------------------------------------------------------
+# 1b. Path A: Standalone Solution Submission & Per-Task Solution Leaderboard
+# ---------------------------------------------------------------------------
+
+def _baseline_oracle_reward(pkg: TaskPackageSubmission) -> float | None:
+    rev = pkg.review_json if isinstance(pkg.review_json, dict) else {}
+    dyn = rev.get("dynamic_eval") if isinstance(rev.get("dynamic_eval"), dict) else {}
+    val = dyn.get("oracle_reward")
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return round(float(val), 6)
+    return None
+
+
+def _compute_solution_improvement_points(reward: float, baseline: float | None) -> tuple[float | None, float]:
+    """Compute reward delta vs baseline oracle and automatic Solution Improvers points."""
+    if baseline is None:
+        return None, (10.0 if reward > 0.0 else 0.0)
+    delta = round(reward - baseline, 6)
+    if delta > 1e-4:
+        pts = round(10.0 + min(delta, 1.0) * 50.0, 2)
+        return delta, pts
+    return delta, 0.0
+
+
+def _serialize_solution(
+    sol: TaskSolutionSubmission,
+    user: User | None = None,
+    team_info: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": sol.id,
+        "task_submission_id": sol.task_submission_id,
+        "user_id": sol.user_id,
+        "author": {
+            "handle": user.handle if user else None,
+            "display_name": (user.display_name or user.handle) if user else None,
+        }
+        if user
+        else None,
+        "team_id": team_info["team_id"] if team_info and team_info["team_id"] > 0 else None,
+        "team_name": team_info["team_name"] if team_info else None,
+        "summary": sol.summary or "",
+        "solution_filename": sol.solution_filename,
+        "solution_bytes": sol.solution_bytes,
+        "solution_sha256": sol.solution_sha256,
+        "status": sol.status,
+        "reward": round(float(sol.reward), 6) if sol.reward is not None else None,
+        "baseline_reward": round(float(sol.baseline_reward), 6) if sol.baseline_reward is not None else None,
+        "reward_delta": round(float(sol.reward_delta), 6) if sol.reward_delta is not None else None,
+        "improvement_points": round(float(sol.improvement_points or 0.0), 2),
+        "metrics": sol.metrics_json if isinstance(sol.metrics_json, dict) else None,
+        "error_message": sol.error_message,
+        "created_at": _iso(sol.created_at),
+        "evaluated_at": _iso(sol.evaluated_at),
+    }
+
+
+def _extract_solution_files(raw: bytes, filename: str) -> dict[str, bytes]:
+    """Accept either a single solve.sh script or a zip containing solve.sh / solution/*."""
+    lower = (filename or "").lower()
+    if lower.endswith(".zip") or zipfile.is_zipfile(io.BytesIO(raw)):
+        out: dict[str, bytes] = {}
+        with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                norm = info.filename.replace("\\", "/").lstrip("./")
+                if not norm or ".." in norm.split("/") or norm.startswith("/"):
+                    raise ValueError(f"Unsafe path in solution archive: {info.filename}")
+                data = zf.read(info)
+                if norm == "solve.sh" or norm.endswith("/solve.sh"):
+                    out["solution/solve.sh"] = data
+                elif norm.startswith("solution/"):
+                    out[norm] = data
+                else:
+                    out[f"solution/{norm}"] = data
+        if "solution/solve.sh" not in out:
+            raise ValueError("Solution zip must contain solve.sh or solution/solve.sh")
+        return out
+    return {"solution/solve.sh": raw}
+
+
+async def run_solution_evaluation(solution_id: int) -> None:
+    """Background job: splice replacement solution into original task package and dispatch to CI."""
+    async with db_session.AsyncSessionLocal() as session:
+        sol = await session.get(TaskSolutionSubmission, solution_id)
+        if sol is None:
+            return
+        pkg = await session.get(TaskPackageSubmission, sol.task_submission_id)
+        if pkg is None:
+            sol.status = "FAILED"
+            sol.error_message = "原题包不存在"
+            sol.evaluated_at = utcnow()
+            await session.commit()
+            return
+
+        sol.status = "RUNNING"
+        sol.error_message = None
+        await session.commit()
+        try:
+            orig_bytes = Path(pkg.package_uri).read_bytes()
+            base_files, _ = extract_package_files(orig_bytes, pkg.package_filename)
+            sol_bytes = Path(sol.solution_uri).read_bytes()
+            new_sol_files = _extract_solution_files(sol_bytes, sol.solution_filename)
+
+            merged = {k: v for k, v in base_files.items() if not k.startswith("solution/")}
+            merged.update(new_sol_files)
+
+            if settings.task_ci_enabled:
+                callback_url = f"{settings.public_base_url.rstrip('/')}/api/v1/internal/task-authoring/solution-ci-callback"
+                await asyncio.to_thread(
+                    push_solution_eval_to_ci,
+                    repo_url=settings.task_ci_repo_url,
+                    git_user=settings.task_ci_git_user,
+                    git_token=settings.task_ci_git_token,
+                    callback_url=callback_url,
+                    solution_submission_id=sol.id,
+                    task_submission_id=pkg.id,
+                    task_slug=pkg.task_slug,
+                    solution_sha256=sol.solution_sha256,
+                    files=merged,
+                )
+            else:
+                sol.status = "FAILED"
+                sol.error_message = "远程沙箱评测未启用，暂无法自动运行解法"
+                sol.evaluated_at = utcnow()
+        except Exception as exc:
+            _logger.exception("Solution #%s evaluation dispatch failed", solution_id)
+            sol.status = "FAILED"
+            sol.error_message = "解法评测调度失败，请稍后重试" if settings.task_ci_enabled else str(exc)[:400]
+            sol.evaluated_at = utcnow()
+        await session.commit()
+
+
+@review_router.get("/task-authoring/bank/{package_id}/solutions")
+async def list_task_solutions(
+    package_id: int,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    """Per-task solution leaderboard & recent standalone solution submissions."""
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None or not bank_eligible(pkg):
+        raise HTTPException(status_code=404, detail="Task not found in public task bank")
+
+    rows = (
+        await session.execute(
+            select(TaskSolutionSubmission, User)
+            .join(User, User.id == TaskSolutionSubmission.user_id, isouter=True)
+            .where(TaskSolutionSubmission.task_submission_id == package_id)
+            .order_by(desc(TaskSolutionSubmission.created_at))
+            .limit(limit)
+        )
+    ).all()
+    team_map = await get_team_map_for_users(session)
+
+    best_by_user: dict[int, tuple[TaskSolutionSubmission, User | None]] = {}
+    for sol, user in rows:
+        if sol.status != "COMPLETED" or sol.reward is None:
+            continue
+        prev = best_by_user.get(sol.user_id)
+        if prev is None or float(sol.reward) > float(prev[0].reward or -1.0):
+            best_by_user[sol.user_id] = (sol, user)
+
+    ranked_pairs = sorted(
+        best_by_user.values(),
+        key=lambda pair: (-(float(pair[0].reward or 0.0)), pair[0].id),
+    )
+    leaderboard = []
+    for idx, (sol, user) in enumerate(ranked_pairs, 1):
+        item = _serialize_solution(sol, user, team_map.get(sol.user_id))
+        item["rank"] = idx
+        leaderboard.append(item)
+
+    return {
+        "task_submission_id": pkg.id,
+        "task_title": pkg.title,
+        "baseline_reward": _baseline_oracle_reward(pkg),
+        "leaderboard_count": len(leaderboard),
+        "leaderboard": leaderboard,
+        "submissions": [_serialize_solution(sol, user, team_map.get(sol.user_id)) for sol, user in rows],
+    }
+
+
+@review_router.post("/task-authoring/bank/{package_id}/solutions")
+async def create_task_solution_submission(
+    package_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Any:
+    """Path A: Submit a standalone solve.sh (or solution.zip) to be scored on the original task's verifier."""
+    await require_user_agreement_confirmed(session, user)
+    enforce_rate_limit(f"task_solution:{user.id}", limit=25, window_sec=3600)
+    enforce_rate_limit(f"task_solution_ip:{client_ip(request)}", limit=80, window_sec=3600)
+
+    pkg = await session.get(TaskPackageSubmission, package_id)
+    if pkg is None or not bank_eligible(pkg):
+        raise HTTPException(status_code=404, detail="Task not found in public task bank")
+
+    gov_cfg, _, _, _ = await get_governance_config(session)
+    if not gov_cfg.get("review_window_active", True):
+        raise HTTPException(status_code=423, detail="当前未处于开放评审与解法改进窗口")
+
+    ctype = (request.headers.get("content-type") or "").lower()
+    summary = ""
+    raw_bytes = b""
+    filename = "solve.sh"
+
+    if "multipart/form-data" in ctype:
+        form = await request.form()
+        summary = str(form.get("summary") or "").strip()[:500]
+        sol_file = form.get("solution_file") or form.get("file")
+        if sol_file is None or not hasattr(sol_file, "read"):
+            raise HTTPException(status_code=400, detail="Missing solution_file (.sh or .zip)")
+        filename = Path(str(getattr(sol_file, "filename", "solve.sh") or "solve.sh").replace("\\", "/")).name
+        if not filename.lower().endswith((".sh", ".zip")):
+            raise HTTPException(status_code=400, detail="solution_file must be .sh or .zip")
+        raw_bytes = await sol_file.read(2 * 1024 * 1024 + 1)
+    else:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+        summary = str(body.get("summary") or "").strip()[:500]
+        solve_sh_text = str(body.get("solve_sh") or "")
+        if not solve_sh_text.strip():
+            raise HTTPException(status_code=400, detail="solve_sh is required")
+        raw_bytes = solve_sh_text.encode("utf-8")
+        filename = "solve.sh"
+
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Solution file is empty")
+    if len(raw_bytes) > 2 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Solution file exceeds 2 MiB limit")
+
+    try:
+        sol_files = _extract_solution_files(raw_bytes, filename)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    solve_txt = sol_files["solution/solve.sh"].decode("utf-8", errors="replace")
+    syn_ok, syn_msg = _shell_syntax(solve_txt)
+    if not syn_ok:
+        raise HTTPException(status_code=400, detail=f"solve.sh shell 语法错误: {syn_msg}")
+    if _SOL_NET_RE.search(solve_txt):
+        raise HTTPException(status_code=400, detail="solve.sh 禁止包含联网命令（curl/wget/ssh 等）")
+
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[:100] or "solve.sh"
+    saved_path = _store.save_bytes(f"task_solutions/{pkg.id}_{user.id}_{secrets.token_hex(6)}_{safe_name}", raw_bytes)
+    sha256 = hashlib.sha256(raw_bytes).hexdigest()
+
+    sol = TaskSolutionSubmission(
+        task_submission_id=pkg.id,
+        user_id=user.id,
+        summary=summary,
+        solution_filename=filename[:200],
+        solution_uri=str(saved_path),
+        solution_bytes=len(raw_bytes),
+        solution_sha256=sha256,
+        status="QUEUED",
+        baseline_reward=_baseline_oracle_reward(pkg),
+    )
+    session.add(sol)
+    await session.commit()
+    await session.refresh(sol)
+
+    if hasattr(request.app.state, "task_queue"):
+        await request.app.state.task_queue.enqueue(lambda sid=sol.id: run_solution_evaluation(sid))
+
+    team_map = await get_team_map_for_users(session)
+    return JSONResponse(status_code=202, content=_serialize_solution(sol, user, team_map.get(user.id)))
+
+
+class InternalSolutionCallbackPayload(BaseModel):
+    solution_submission_id: int
+    task_submission_id: int
+    status: str = Field(..., pattern="^(RUNNING|COMPLETED|FAILED)$")
+    reward: float | None = None
+    message: str | None = None
+    error_message: str | None = None
+    metrics: dict[str, Any] | None = None
+
+
+@review_router.post("/internal/task-authoring/solution-ci-callback", include_in_schema=False)
+async def internal_solution_ci_callback(
+    payload: InternalSolutionCallbackPayload,
+    authorization: str | None = Header(default=None),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, Any]:
+    expected = (settings.internal_ci_token or "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Internal CI callback token not configured")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing bearer token")
+    provided = authorization.removeprefix("Bearer ").strip()
+    if not secrets.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Invalid bearer token")
+
+    sol = await session.get(TaskSolutionSubmission, payload.solution_submission_id)
+    if sol is None or sol.task_submission_id != payload.task_submission_id:
+        raise HTTPException(status_code=404, detail="Solution submission not found")
+
+    if payload.status == "RUNNING":
+        if sol.status in {"QUEUED", "RUNNING"}:
+            sol.status = "RUNNING"
+    elif payload.status == "COMPLETED":
+        if payload.reward is None or not (0.0 <= float(payload.reward) <= 1.0001):
+            raise HTTPException(status_code=422, detail="Valid reward in [0, 1] is required")
+        reward_val = round(min(max(float(payload.reward), 0.0), 1.0), 6)
+        delta, pts = _compute_solution_improvement_points(reward_val, sol.baseline_reward)
+        sol.reward = reward_val
+        sol.reward_delta = delta
+        sol.improvement_points = pts
+        sol.metrics_json = payload.metrics if isinstance(payload.metrics, dict) else {}
+        sol.status = "COMPLETED"
+        sol.error_message = None
+        sol.evaluated_at = utcnow()
+    else:
+        sol.status = "FAILED"
+        sol.error_message = (payload.error_message or "解法沙箱评测失败")[:500]
+        if isinstance(payload.metrics, dict):
+            sol.metrics_json = payload.metrics
+        sol.evaluated_at = utcnow()
+
+    await session.commit()
+    return {
+        "ok": True,
+        "solution_submission_id": sol.id,
+        "status": sol.status,
+        "reward": sol.reward,
+        "reward_delta": sol.reward_delta,
+        "improvement_points": sol.improvement_points,
+    }
+
+
+# ---------------------------------------------------------------------------
 # 2. Stage 3: Public Community Reviews & Reviewer Contribution Leaderboard
 # ---------------------------------------------------------------------------
 
@@ -509,21 +854,29 @@ async def get_reviewer_contribution_leaderboard(
     limit: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    """Reviewer Contribution Leaderboard: ranks community reviewers by accepted review contribution points (+10/accepted)."""
+    """Solution Improvers Leaderboard: combines accepted community reviews (+10) & automated solution score jumps."""
     rows = (
         await session.execute(select(TaskCommunityReview).order_by(desc(TaskCommunityReview.created_at)))
     ).scalars().all()
+    sol_rows = (
+        await session.execute(
+            select(TaskSolutionSubmission, User)
+            .join(User, User.id == TaskSolutionSubmission.user_id, isouter=True)
+            .where(TaskSolutionSubmission.status == "COMPLETED", TaskSolutionSubmission.improvement_points > 0)
+            .order_by(desc(TaskSolutionSubmission.evaluated_at))
+        )
+    ).all()
     team_map = await get_team_map_for_users(session)
 
     agg: dict[int, dict[str, Any]] = {}
-    for r in rows:
-        uid = int(r.reviewer_user_id)
-        entry = agg.setdefault(
+
+    def _bucket(uid: int, handle: str, display_name: str, last_at: Any) -> dict[str, Any]:
+        return agg.setdefault(
             uid,
             {
                 "user_id": uid,
-                "handle": r.reviewer_handle,
-                "display_name": r.reviewer_display_name or r.reviewer_handle,
+                "handle": handle,
+                "display_name": display_name or handle,
                 "team_name": (team_map.get(uid) or {}).get("team_name"),
                 "points": 0.0,
                 "accepted_reviews": 0,
@@ -531,9 +884,15 @@ async def get_reviewer_contribution_leaderboard(
                 "total_reviews": 0,
                 "fork_improvements": 0,
                 "counterexamples": 0,
-                "last_review_at": _iso(r.created_at),
+                "solution_improvements": 0,
+                "best_reward_delta": None,
+                "last_review_at": _iso(last_at),
             },
         )
+
+    for r in rows:
+        uid = int(r.reviewer_user_id)
+        entry = _bucket(uid, r.reviewer_handle, r.reviewer_display_name or r.reviewer_handle, r.created_at)
         entry["total_reviews"] += 1
         if r.review_type == "fork_improvement":
             entry["fork_improvements"] += 1
@@ -545,9 +904,28 @@ async def get_reviewer_contribution_leaderboard(
         elif r.status == "open":
             entry["open_reviews"] += 1
 
+    # Best automated solution improvement per (user_id, task_submission_id) so spamming doesn't double-count
+    best_sol_per_task: dict[tuple[int, int], tuple[TaskSolutionSubmission, User | None]] = {}
+    for sol, user in sol_rows:
+        key = (int(sol.user_id), int(sol.task_submission_id))
+        prev = best_sol_per_task.get(key)
+        if prev is None or float(sol.improvement_points or 0.0) > float(prev[0].improvement_points or 0.0):
+            best_sol_per_task[key] = (sol, user)
+
+    for (uid, _tid), (sol, user) in best_sol_per_task.items():
+        handle = user.handle if user else f"user-{uid}"
+        dname = (user.display_name or user.handle) if user else handle
+        entry = _bucket(uid, handle, dname, sol.evaluated_at or sol.created_at)
+        entry["solution_improvements"] += 1
+        entry["points"] = round(entry["points"] + float(sol.improvement_points or 0.0), 2)
+        if sol.reward_delta is not None:
+            cur_best = entry["best_reward_delta"]
+            if cur_best is None or float(sol.reward_delta) > float(cur_best):
+                entry["best_reward_delta"] = round(float(sol.reward_delta), 4)
+
     ranked = sorted(
         agg.values(),
-        key=lambda x: (-x["points"], -x["accepted_reviews"], -x["total_reviews"]),
+        key=lambda x: (-x["points"], -x["accepted_reviews"], -x["solution_improvements"], -x["total_reviews"]),
     )[:limit]
     for idx, item in enumerate(ranked, 1):
         item["rank"] = idx
