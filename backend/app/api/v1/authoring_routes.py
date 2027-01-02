@@ -491,13 +491,21 @@ async def task_authoring_leaderboard(
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
         )
     ).all()
-    all_pkg_rows = (
-        await session.execute(
-            select(TaskPackageSubmission.id, TaskPackageSubmission.user_id, TaskPackageSubmission.parent_submission_id)
-        )
-    ).all()
-    owner_by_id = {int(pid): int(uid) for pid, uid, _ in all_pkg_rows}
-    parent_map = {int(pid): par for pid, _, par in all_pkg_rows}
+    owner_by_id = {int(pkg.id): int(pkg.user_id) for pkg, _ in rows}
+    parent_map = {int(pkg.id): pkg.parent_submission_id for pkg, _ in rows}
+    missing_parents = {int(pid) for pid in parent_map.values() if pid is not None and int(pid) not in owner_by_id}
+    if missing_parents:
+        extra_rows = (
+            await session.execute(
+                select(TaskPackageSubmission.id, TaskPackageSubmission.user_id, TaskPackageSubmission.parent_submission_id)
+                .where(TaskPackageSubmission.id.in_(missing_parents))
+            )
+        ).all()
+        for row_item in extra_rows:
+            if len(row_item) == 3:
+                pid, uid, par = row_item
+                owner_by_id[int(pid)] = int(uid)
+                parent_map[int(pid)] = par
 
     def _root_id_of(pkg_id: int) -> int:
         cur = pkg_id
