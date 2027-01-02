@@ -44,9 +44,10 @@ ALLOWED_TARGET_TRACKS = [
 
 CHECK_LABELS: list[tuple[str, str, str, int, bool]] = [
     # id, stage, label, max_points, critical
-    ("archive_valid", "L0", "题目包可解压且格式受支持（zip / tar.gz）", 5, True),
-    ("required_files", "L0", "包含 Harbor 1.0 必需文件", 10, True),
-    ("safe_paths", "L0", "归档路径安全（无穿越、符号链接、超限）", 5, True),
+    ("archive_valid", "L0", "题目包可解压且格式受支持（zip / tar.gz）", 4, True),
+    ("required_files", "L0", "包含 Harbor 1.0 必需文件", 8, True),
+    ("paper_present", "L0", "包含必交科学论文（paper.pdf 或 paper.md）", 4, True),
+    ("safe_paths", "L0", "归档路径安全（无穿越、符号链接、超限）", 4, True),
     ("task_toml_parse", "L1", "task.toml 可解析为合法 TOML", 5, True),
     ("task_toml_sections", "L1", "task.toml 含 schema_version 与 environment/agent/verifier 段", 8, True),
     ("resource_caps", "L1", "资源与超时未超过平台上限", 7, False),
@@ -146,6 +147,14 @@ Path("/logs/verifier/reward.txt").write_text(f"{reward:.6f}\\n")
 Path("/logs/verifier/reward.json").write_text(json.dumps({"reward": reward, "passed": ok}))
 PY
 '''
+    paper_md = '''# Minimal Astro Task — Scientific Note
+
+## Motivation
+This minimal Harbor 1.0 example demonstrates the required package layout, including a mandatory scientific paper (`paper.pdf` or `paper.md`) and a continuous-ready `[0, 1]` verifier writing `reward.txt` and `reward.json`.
+
+## Method & Verification
+The reference solution computes the sum of `/workspace/data/input.txt` and writes `/workspace/answer.txt`. The verifier checks the output in an isolated offline container and records a reward in `[0, 1]`.
+'''
     return {
         "task.toml": task_toml,
         "instruction.md": instruction,
@@ -154,6 +163,7 @@ PY
         "solution/solve.sh": solve_sh,
         "tests/test.sh": test_sh,
         "tests/expected.txt": expected_txt,
+        "paper.md": paper_md,
     }
 
 
@@ -621,6 +631,18 @@ def review_task_package(
         not missing,
         "all required files present" if not missing else f"missing: {', '.join(missing)}",
     )
+    paper_info = detect_paper_asset(files)
+    paper_ok = bool(
+        paper_info.get("found")
+        and (
+            (paper_info.get("format") == "pdf" and paper_info.get("valid_pdf") and int(paper_info.get("bytes") or 0) >= 128)
+            or (paper_info.get("format") in {"md", "tex"} and int(paper_info.get("text_chars") or 0) >= 30)
+        )
+    )
+    results["paper_present"] = (
+        paper_ok,
+        f"{paper_info.get('path')} ({paper_info.get('bytes')} bytes)" if paper_ok else "missing mandatory paper.pdf or paper.md (>= 30 chars)",
+    )
     results["safe_paths"] = (
         True,
         f"no traversal/symlinks; {pkg_meta['file_count']} files / {pkg_meta['uncompressed_bytes']} bytes uncompressed",
@@ -831,21 +853,24 @@ gaia tracks
 
 ## 2. 了解出题规范与参考样例
 - 出题规范 JSON：GET {api}/task-authoring/spec
-- 最小合规样例：GET {api}/task-authoring/minimal.zip（解压参考 minimal-astro-task/，供快速本地冒烟；正式提交请补充 paper.pdf 或 paper.md）
-- 核心要求：遵循 Harbor 1.0 目录结构（`task.toml` 中 `schema_version = "1.4"`，匹配 Harbor CLI 0.30.0；含 `instruction.md` 与 harbor-canary GUID、`environment/Dockerfile`、`solution/solve.sh`、`tests/test.sh`，正式参赛推荐附带 `paper.pdf` 或 `paper.md` 供 L5 科学评审与去重），强制 `network_mode = "no-network"`，禁止在 Dockerfile 中 COPY tests/ 或 solution/，单包 <= 10MB。
+- 最小合规样例：GET {api}/task-authoring/minimal.zip（解压参考 minimal-astro-task/，已含示例 paper.md）
+- 核心要求：遵循 Harbor 1.0 目录结构（`task.toml` 中 `schema_version = "1.4"`，匹配 Harbor CLI 0.30.0；含 `instruction.md` 与 harbor-canary GUID、`environment/Dockerfile`、`solution/solve.sh`、`tests/test.sh`，以及**必交论文 `paper.pdf` 或 `paper.md`** 供 L5 科学评审与查重），强制 `network_mode = "no-network"`，禁止在 Dockerfile 中 COPY tests/ 或 solution/，单包 <= 10 MiB。
+- 连续分 Verifier 支持：`tests/test.sh` 可向 `/logs/verifier/reward.txt` 输出 `[0, 1]` 连续主指标（同时写 `reward.json` 明细）；L4 沙箱校验要求 `nop == 0` 且 `oracle >= 0.10`（可在 `[verifier]` 中设置 `oracle_min_reward`）。
 
 ## 3. 本地预检与提交参赛
 1. 安装 Harbor CLI 并在本地 Docker 冒烟：
    uv tool install 'harbor==0.30.0'
    # 直连受限时：curl -L -o harbor-0.30.0-py3-none-any.whl {api}/task-authoring/harbor-cli && pip install ./harbor-0.30.0-py3-none-any.whl
-   harbor run --env docker -p <task-dir> -a oracle -n 1   # 期望 reward=1
-   harbor run --env docker -p <task-dir> -a nop -n 1      # 期望 reward=0
+   harbor run --env docker -p <task-dir> -a oracle -n 1   # 期望 reward >= 0.10（连续分或 1.0）
+   harbor run --env docker -p <task-dir> -a nop -n 1      # 期望 reward == 0
 2. 打包为 .zip / .tar.gz 后用 gaia-cli 提交并等待结果：
    gaia submit --track author ./<package>.zip --title "<题目名>" --target-track new-track --wait
 
-## 4. 查看评审明细、社区 Review、异议反馈与榜单
+## 4. 查看评审明细、单独提交更优解、社区 Review、异议反馈与榜单
 gaia status <id> --type author          # 查看 L0–L4 门禁、L5 Q/T/S 与 Checklist 逐项扣分明细（如 T3/D1）
 gaia bank                               # 浏览通过阶段二的公开题库
+# 路径 A（单独提交更优 solution 在原题 verifier 上刷更高分）：POST {api}/task-authoring/bank/<id>/solutions
+# 路径 B（社区评议 / 反例 / 修复版题包）：
 gaia review --id <id> --summary "..."   # 对公开题库发起社区 Review（或加 --submit <new_pkg.zip> 提交改进版 v2）
 gaia appeal --id <id> --reason "..."    # 对评审结果提交异议反馈
 gaia leaderboard --type reviewer        # 查看 Reviewer 贡献榜（支持 solve / author / reviewer）
@@ -890,6 +915,7 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             "submissions": f"{origin}/api/v1/task-authoring/submissions",
             "leaderboard": f"{origin}/api/v1/task-authoring/leaderboard",
             "public_bank": f"{origin}/api/v1/task-authoring/bank",
+            "bank_solutions": f"{origin}/api/v1/task-authoring/bank/{{package_id}}/solutions",
             "reviewer_leaderboard": f"{origin}/api/v1/reviews/leaderboard",
             "governance": f"{origin}/api/v1/task-authoring/governance",
             "appeals": f"{origin}/api/v1/appeals",
@@ -900,10 +926,10 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             {"path": "instruction.md", "description": "给 Agent 的题面说明；含 harbor-canary GUID"},
             {"path": "environment/Dockerfile", "description": "固定基础镜像版本；COPY 数据；禁止复制 tests/ 或 solution/"},
             {"path": "solution/solve.sh", "description": "参考解法脚本（oracle）；以 #!/bin/sh 开头"},
-            {"path": "tests/test.sh", "description": "评测脚本；写入 /logs/verifier/reward.txt 与 reward.json"},
+            {"path": "tests/test.sh", "description": "评测脚本；向 /logs/verifier/reward.txt 输出 [0, 1] 连续分或 0/1 分，并写入 reward.json 明细"},
+            {"path": "paper.pdf 或 paper.md", "description": "必交科学论文/说明文件（二选一，供 L5 科学评审与查重自动抽取全文）"},
         ],
         "optional_files": [
-            {"path": "paper.pdf", "description": "正式参赛强烈推荐的主论文文件（PDF，供 L5 科学评审与查重自动抽取全文；兼容 paper.md / paper.tex；minimal.zip 为快速冒烟模板故未内置）"},
             {"path": "environment/data/...", "description": "题面数据，构建镜像时复制到 /workspace/data"},
             {"path": "solution/...", "description": "参考解法所需文件（仅 solver 阶段可见）"},
             {"path": "tests/...", "description": "评测脚本与盲测标签（仅 verifier 阶段挂载，禁止进入镜像）"},
@@ -929,8 +955,8 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
                 {"id": "L1", "name": _STAGE_NAMES["L1"], "points": 35, "checks": "task.toml 解析与段落（schema_version=\"1.4\"）、资源上限、no-network、canary、instruction 质量"},
                 {"id": "L2", "name": _STAGE_NAMES["L2"], "points": 30, "checks": "Dockerfile 基线固定与防泄漏、shell 语法、reward 输出、无联网命令"},
                 {"id": "L3", "name": _STAGE_NAMES["L3"], "points": 15, "checks": "metadata 完整、数据文件、solve/test 入口、包体积与文件数"},
-                {"id": "L4", "name": "隔离容器验证", "points": None, "checks": "独立容器内构建镜像并执行 oracle（期望 reward=1）与 nop（期望 reward=0）双冒烟"},
-                {"id": "L5", "name": "科学评审与查重", "points": None, "checks": "基于 paper.pdf / paper.md 先核实核心硬伤和 V1–V5。退回或待核不计分，通过后才评 Q/T/S 和修订建议"},
+                {"id": "L4", "name": "隔离容器验证", "points": None, "checks": "独立容器内构建镜像并执行 oracle（支持 [0, 1] 连续分，要求 >= 0.10 或 task.toml 指定阈值）与 nop（要求 == 0）双冒烟"},
+                {"id": "L5", "name": "科学评审与查重", "points": None, "checks": "基于必交的 paper.pdf / paper.md 先核实核心硬伤和 V1–V5。退回或待核不计分，通过后才评 Q/T/S 和修订建议"},
             ],
             "grades": {"S": ">=90 且关键项通过", "A": ">=80", "B": ">=70", "C": ">=60", "D": "<60 或关键项失败"},
             "critical_checks": [cid for cid, _, _, _, crit in CHECK_LABELS if crit],
@@ -951,7 +977,7 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             "usage_commands": harbor_usage,
             "notes": [
                 "Harbor 官方 CLI 用于本地构建题目镜像并运行 oracle / nop 冒烟测试；需要本机 Docker。",
-                "oracle 期望 reward=1，nop 期望 reward=0；两者均符合即表示题目可解且非白送。",
+                "支持 [0, 1] 连续分 verifier：要求 nop == 0 且 oracle >= 0.10（上限 1.0），并在 reward.json 记录分项指标。",
                 "若使用 PyPI 安装，可执行 uv tool install 'harbor==0.30.0'；直连受限时可从本页下载同版本 wheel 并配合本地镜像源安装。",
             ],
         },
@@ -966,7 +992,7 @@ def build_spec_payload(origin: str = "https://astro.deltae.tech") -> dict[str, A
             "url": f"{origin}/api/v1/task-authoring/submissions",
             "content_type": "multipart/form-data",
             "fields": [
-                {"name": "package_file", "required": True, "description": "题目包 .zip / .tar.gz / .tgz（<=10MB）"},
+                {"name": "package_file", "required": True, "description": "题目包 .zip / .tar.gz / .tgz（<=10 MiB，须含 paper.pdf 或 paper.md）"},
                 {"name": "title", "required": True, "description": "题目名称（2–200 字符）"},
                 {"name": "target_track", "required": False, "description": "目标赛道，默认 new-track"},
                 {"name": "description", "required": False, "description": "出题说明（<=2000 字符）"},

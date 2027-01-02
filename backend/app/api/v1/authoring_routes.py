@@ -126,6 +126,7 @@ def _serialize_package(
     in_bank = bank_eligible(pkg)
     can_download = bool(in_bank or (viewer and (viewer.id == pkg.user_id or viewer.role in {"admin", "expert"})))
     checklist = pkg.checklist_feedback_json if isinstance(pkg.checklist_feedback_json, list) and pkg.checklist_feedback_json else build_checklist_feedback(raw_review)
+    dyn_eval = raw_review.get("dynamic_eval") if isinstance(raw_review.get("dynamic_eval"), dict) else {}
     return {
         "id": pkg.id,
         "user_id": pkg.user_id,
@@ -146,6 +147,8 @@ def _serialize_package(
         "package_sha256": pkg.package_sha256,
         "status": pkg.status,
         **result_fields(pkg),
+        "oracle_reward": dyn_eval.get("oracle_reward"),
+        "verifier_mode": dyn_eval.get("verifier_mode"),
         "parent_submission_id": pkg.parent_submission_id,
         "version_tag": pkg.version_tag or "v1",
         "tags": pkg.tags_json if isinstance(pkg.tags_json, list) else [],
@@ -488,9 +491,48 @@ async def task_authoring_leaderboard(
             .order_by(desc(TaskPackageSubmission.score), desc(TaskPackageSubmission.reviewed_at))
         )
     ).all()
-    ranked_rows = [(pkg, author) for pkg, author in rows if outcome(pkg.status, pkg.review_json) == "settled"]
-    pending_rows = [(pkg, author) for pkg, author in rows if _is_pending_review(pkg.review_json)]
-    provisional_rows = [(pkg, author) for pkg, author in rows if outcome(pkg.status, pkg.review_json) == "provisional"]
+    all_pkg_rows = (
+        await session.execute(
+            select(TaskPackageSubmission.id, TaskPackageSubmission.user_id, TaskPackageSubmission.parent_submission_id)
+        )
+    ).all()
+    owner_by_id = {int(pid): int(uid) for pid, uid, _ in all_pkg_rows}
+    parent_map = {int(pid): par for pid, _, par in all_pkg_rows}
+
+    def _root_id_of(pkg_id: int) -> int:
+        cur = pkg_id
+        seen: set[int] = set()
+        while parent_map.get(cur) and cur not in seen:
+            seen.add(cur)
+            cur = int(parent_map[cur])
+        return cur
+
+    def _is_third_party_fork(pkg: TaskPackageSubmission) -> bool:
+        if pkg.parent_submission_id is None:
+            return False
+        root_id = _root_id_of(pkg.id)
+        root_owner = owner_by_id.get(root_id)
+        if root_owner is not None and root_owner != pkg.user_id:
+            return True
+        tags = pkg.tags_json if isinstance(pkg.tags_json, list) else []
+        return "review-fork" in tags and root_owner != pkg.user_id
+
+    # Protect original authors on the "提出问题榜": third-party forks belong to the Solution Improvers board.
+    ranked_rows = [
+        (pkg, author)
+        for pkg, author in rows
+        if outcome(pkg.status, pkg.review_json) == "settled" and not _is_third_party_fork(pkg)
+    ]
+    pending_rows = [
+        (pkg, author)
+        for pkg, author in rows
+        if _is_pending_review(pkg.review_json) and not _is_third_party_fork(pkg)
+    ]
+    provisional_rows = [
+        (pkg, author)
+        for pkg, author in rows
+        if outcome(pkg.status, pkg.review_json) == "provisional" and not _is_third_party_fork(pkg)
+    ]
 
     def _dedup_rows(items: list[tuple[TaskPackageSubmission, User]]) -> list[tuple[TaskPackageSubmission, User]]:
         parent_by_id = {pkg.id: pkg.parent_submission_id for pkg, _ in items}
