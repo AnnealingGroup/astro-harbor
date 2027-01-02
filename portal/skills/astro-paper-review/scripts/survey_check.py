@@ -104,7 +104,7 @@ def diagnose(args):
             variants['known_angles']=good&known
             variants['known_angles_without_high_error']=good&known&~high
         else:
-            warnings.append('无逐历元扫描角，未检验角依赖。查该版本伪信号统计表或补齐扫描角。')
+            warnings.append('缺少可用的逐历元扫描角，未检验角依赖。scan_deg 是此脚本的输入别名。请先核实该版实际可得的诊断或独立验证。')
         warnings.append('比较同一组扫描角有效行。时间和扫描角可能简并，振幅下降不等同于伪信号。')
     results={}
     for name,keep in variants.items():

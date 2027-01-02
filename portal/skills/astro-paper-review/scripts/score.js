@@ -39,6 +39,11 @@ function overlapStatus(m) {
 
 // Levels and evidence are supplied by the reviewer. Never infer a veto from points.
 function score(values, options = {}) {
+  if(options.veto||options.matches?.length){
+    const screening=require('./screening.js');
+    const intake=screening.veto(options,overlapStatus);
+    if(intake)return screening.stopResult(intake);
+  }
   const ids = ["A1","A2","B1","B2","C1","C2","D1","D2","D3","E1","E2","F1","F2"];
   const weights = [4,6,7,8,7,8,10,10,10,12,8,6,4];
   if (!Array.isArray(values) || values.length !== ids.length)
@@ -73,32 +78,9 @@ function score(values, options = {}) {
   if (options.review) notes.push('可能影响判定的疑点尚未核清');
   const matches=(options.matches||[]).map(overlapStatus);
   for(const m of matches)notes.push(m.detail);
-  const duplicate=options.partial ? null : matches.find(m=>m.status==='veto');
-  const overlapPending=matches.some(m=>m.status==='review');
-  const code = duplicate ? 'V5' : options.veto || '';
-  if (code && !/^V[1-5]$/.test(code)) throw new Error('否决类别应为 V1 至 V5。');
-  const clean = key => typeof options[key] === 'string' ? options[key].trim() : '';
-  const evidence = {code, item:clean('item'), source:clean('source'), impact:clean('impact'),
-                    remaining:clean('remaining'), verified:options.verified === true};
-  if(duplicate) Object.assign(evidence,{item:'',verified:true,
-    source:'https://arxiv.org/abs/'+duplicate.arxiv+' · '+duplicate.source_date+'，截止 '+duplicate.cutoff,
-    impact:duplicate.detail,remaining:duplicate.exclusions});
-  const issues = [];
-  if (code) {
-    if (!evidence.source || !evidence.impact || !evidence.remaining)
-      issues.push('需列出证据位置、决定性影响和其余证据');
-    if (!evidence.verified) issues.push('否决条件尚未核实');
-    if (code !== 'V5' && !low('BCDE',2).includes(evidence.item))
-      issues.push('请核对直接关联的核心项及其严重程度，不要为否决倒推分数');
-    if (!full && !duplicate) issues.push('仅可核查具体主张，不能据此否决全文');
-  }
-  notes.push(...issues);
-  const vetoed = Boolean(duplicate || (code && full && !issues.length && !options.review));
   let status, verdict, band = null;
-  if (duplicate) [status,verdict] = ['veto','一票否决 · V5 核心正文高度重复'];
-  else if (!full) [status,verdict] = ['partial','材料不足，暂不总评'];
-  else if (vetoed) [status,verdict] = ['veto','一票否决 · '+code+' 本版不通过'];
-  else if (options.review || issues.length || overlapPending) [status,verdict] = ['review','待复核'];
+  if (!full) [status,verdict] = ['partial','材料不足，暂不总评'];
+  else if (options.review) [status,verdict] = ['review','待复核'];
   else if (weak.length) [status,verdict] = ['major','需大修'];
   else if (total < 60 || reporting.length) [status,verdict] = ['revise','需修订'];
   else {
@@ -107,7 +89,7 @@ function score(values, options = {}) {
     verdict = band;
   }
   if (options.internal) verdict += '（文内暂评）';
-  return {version:3,matches,status,verdict,band,total,summary,groups,notes,vetoed,evidence:code?evidence:null,rows};
+  return {version:3,matches,status,verdict,band,total,summary,groups,notes,vetoed:false,evidence:null,rows};
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -137,7 +119,7 @@ if (typeof module !== 'undefined' && module.exports) {
         if (!opts.veto && ['item','source','impact','remaining','verified','veto'].some(k=>k in opts))
           throw new Error('否决记录缺少有效的 --veto=V1 至 V5 类别。');
         const result=score(values,opts);
-        if(taste!==undefined)result.dual=require('./taste.js').combine(result,taste,opts);
+        if(taste!==undefined&&!result.screening)result.dual=require('./taste.js').combine(result,taste,opts);
         console.log(JSON.stringify(result,null,2));
       } catch (e) { console.error(e.message+'\n'+usage);process.exitCode=1; }
     }

@@ -2142,12 +2142,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             style={{ backgroundColor: badge.bg, color: badge.color }}
                           >
                             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: badge.dot }} />
-                            <span>{pendingReview ? "待复核" : row.status}</span>
+                            <span>{row.review_label || (pendingReview ? "待复核" : row.status)}</span>
                           </span>
                         </td>
                         <td className="sw-mono font-medium">
                           {pendingReview ? (
-                            <span style={{ color: "var(--sw-gold)" }}>待复核</span>
+                            <span style={{ color: "var(--sw-gold)" }}>{row.review_label || "待复核"}</span>
                           ) : (
                             <>
                               {row.score !== null && row.score !== undefined ? row.score.toFixed(1) : "—"}
@@ -3889,7 +3889,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           综合结论：{rev.summary || "暂无摘要"}
                         </span>
                         <span className="sw-mono font-medium" style={{ color: "var(--sw-gold)" }}>
-                          {inspectingAuthor.pending_review || inspectingAuthor.grade === "待复核"
+                          {inspectingAuthor.rankable === false ? inspectingAuthor.review_label || "—" : inspectingAuthor.pending_review || inspectingAuthor.grade === "待复核"
                             ? "待复核"
                             : `${inspectingAuthor.score?.toFixed(1) ?? "—"} 分 (${inspectingAuthor.grade || "—"})`}
                         </span>

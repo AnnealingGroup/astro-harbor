@@ -4,6 +4,8 @@
 
 ## 从稿件到证据
 
+先按[联合核验](verification.md)区分诊断量、可访问列和派生量。下列名称与检索式用于追溯资料。逐项核过目标服务的版本、表、字段、权限和覆盖后才能给具体操作建议。只有对实际入样的源或曝光才做对应的剔除敏感性检验。
+
 1. **建立清单**。从方法、图注、表格、附录、数据声明、随稿代码中抽取“巡天、发布版本、管线、产品、波段、历元、源标识、质量字段、筛选条件、误差模型、主要结论”。标明用途是发现、验证、参考、还是训练标签。一个巡天有多个产品时分开查。
 2. **按版本检索**。先查该版 release notes、known issues、caveats、数据模型和掩膜位表，再查管线论文与独立验证论文。用产品名和待检验现象反向搜伪影，即使稿件没有提到污染也要查。记录检索日期、链接、节号、适用条件以及该稿是否落在风险范围内。例子如下。
    - `site:irsa.ipac.caltech.edu ZTF DR24 lightcurve catflags cautionary notes`
@@ -24,9 +26,11 @@
 
 ## Gaia 扫描方向
 
+按[Gaia 字段库](gaia.md)逐版核查。不要把 DR3 的 `vari_spurious_signals` 和 DR4 的 `spurious_signal` 互换。随稿表的 `scan_deg` 可作为本地脚本输入别名，不能据此当成 ESA 原表列。
+
 - 检查近邻、部分分辨双星、延展结构与拥挤。不同扫描方向可能改变进入观测窗口的光，和时间采样结合产生伪周期。核对 `gaia_source.ipd_gof_harmonic_amplitude`、相位、`ipd_frac_multi_peak` 等可用指标。它们是风险线索，不能单独证明变光为假。
 - **DR3** 查 [vari_spurious_signals](https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html) 中的 `spearman_corr_ipd_g_fov`、`scan_angle_model_ampl_sig_g_fov`、拟合质量和历元数。表不覆盖所有源。没有匹配记录不等于无污染。
-- **DR4** 查 [伪信号模型 §15.19.3](https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html) 中 `spurious_signal.phot_g_corr_ipd` 等。文档说明 DR3 与 DR4 的相关符号约定存在差异，星等与通量也会改变符号。核实版本后同时看绝对值、相位、邻源和有效历元，不能跨版本沿用带方向的硬阈值。天体测量轨道要查位置残差和对应天体测量诊断，不用光度模型代替。
+- **DR4** 用 [伪信号模型 §15.19.3](https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html) 的 `phot_g_corr_ipd` 等词定位模型说明。不要从模型名拼出可查询的表列名。文档说明 DR3 与 DR4 的相关符号约定存在差异，星等与通量也会改变符号。核实版本后同时看绝对值、相位、邻源和有效历元，不能跨版本沿用带方向的硬阈值。天体测量轨道要查位置残差和对应天体测量诊断，不用光度模型代替。
 - 按实际观测时刻、时间基准与 FoV 对齐角度，可参照 `commanded_scan_law`。在**完全相同的有效历元**画亮度或残差对扫描角、时刻和周期相位的关系。比较纯时间周期、纯扫描角、时间加扫描角三个模型。光度可用二倍角正余弦，DR4 可加入四倍角。检查设计矩阵、角度覆盖、时间窗和自由度，按时段留出或注入真实周期评估误消除。不要把扫描角当普通线性变量直接做相关。
 - 若相位和扫描方向无法分离，写“现有数据无法判别”，寻找独立测光。加入角度项后振幅减小仅是线索。Gaia、ZTF 各有自己的混叠与污染机制，不能未经检验就把一方当作绝对真值。
 

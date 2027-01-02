@@ -8,6 +8,7 @@ import hashlib
 import logging
 import re
 from datetime import datetime, timedelta, timezone
+from backend.app.services.authoring_outcome import outcome
 from backend.app.utils.time import iso_beijing, now_beijing_iso
 from pathlib import Path
 from typing import Any
@@ -418,6 +419,9 @@ async def execute_leaderboard_refresh(
         )
     ).scalars().all()
     for pkg in pkgs:
+        if outcome(pkg.status, pkg.review_json) != "settled":
+            pkg.in_public_bank = False
+            continue
         if pkg.passed and not pkg.in_public_bank:
             pkg.in_public_bank = True
         if not pkg.checklist_feedback_json and isinstance(pkg.review_json, dict):
@@ -433,7 +437,7 @@ async def execute_leaderboard_refresh(
         ).scalar()
         or 0
     )
-    author_count = sum(1 for p in pkgs if p.passed)
+    author_count = sum(1 for p in pkgs if p.passed and outcome(p.status, p.review_json) == "settled")
     reviewer_count = int(
         (
             await session.execute(

@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-27.1",
-  "checked": "2026-12-27",
+  "version": "2026-12-28.2",
+  "checked": "2026-12-28",
   "surveys": {
     "GA": {
       "survey": "Gaia",
@@ -383,11 +383,17 @@
   "sources": {
     "S001": {
       "title": "Gaia DR3 · vari_spurious_signals",
-      "url": "https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html"
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html",
+      "expect": "vari_spurious_signals",
+      "alternate": {
+        "title": "Gaia DR3 · 扫描方向与伪周期研究",
+        "url": "https://arxiv.org/abs/2212.11971"
+      }
     },
     "S002": {
       "title": "Gaia DR4 · §15.19.3 扫描方向模型",
-      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html"
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html",
+      "expect": "Spurious Signal|Calibration models"
     },
     "S003": {
       "title": "Gaia Early Data Release 3: Parallax bias versus magnitude, colour, and position",
@@ -398,8 +404,13 @@
       "url": "https://arxiv.org/abs/2111.04127"
     },
     "S005": {
-      "title": "De Angeli 等 · Gaia DR3 BP/RP 数据处理与验证",
-      "url": "https://www.aanda.org/articles/aa/pdf/forth/aa43680-22.pdf#page=15"
+      "title": "De Angeli 等 · Gaia DR3 BP/RP 光谱计数与污染",
+      "url": "https://arxiv.org/pdf/2206.06143#page=15",
+      "expect": "contaminated or blended",
+      "alternate": {
+        "title": "同文预印本入口 · 见 PDF 第 15–16 页",
+        "url": "https://arxiv.org/abs/2206.06143"
+      }
     },
     "S006": {
       "title": "Parameters of 220 million stars from Gaia BP/RP spectra",
@@ -415,11 +426,13 @@
     },
     "S009": {
       "title": "Gaia DR4 · RVS 平均光谱模型",
-      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_mean_spectrum.html"
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_mean_spectrum.html",
+      "expect": "rvs_mean_spectrum"
     },
     "S010": {
       "title": "Gaia DR4 · 逐历元 RVS 模型",
-      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_epoch_parameters_single.html"
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_epoch_parameters_single.html",
+      "expect": "rvs_epoch_parameters_single"
     },
     "S011": {
       "title": "ZTF 管线说明 · §6.5、§10.3、附录 B",
@@ -439,27 +452,45 @@
     },
     "S015": {
       "title": "NASA TESS · SAP 与 PDCSAP",
-      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/TESS-Intro.html"
+      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/TESS-Intro.html",
+      "expect": "TESS Intro"
     },
     "S016": {
       "title": "NASA TESS · 扇区发布说明",
-      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/data_release_notes.html"
+      "url": "https://heasarc.gsfc.nasa.gov/docs/tess/data_release_notes.html",
+      "expect": "TESS Data Release Notes"
     },
     "S017": {
-      "title": "TGLC | MAST",
-      "url": "https://archive.stsci.edu/hlsp/tglc"
+      "title": "MAST · TESS-Gaia 光变曲线",
+      "url": "https://archive.stsci.edu/hlsp/tglc",
+      "expect": "TGLC",
+      "alternate": {
+        "title": "TGLC · 邻星污染与 PSF 测光",
+        "url": "https://arxiv.org/abs/2301.03704"
+      }
     },
     "S018": {
-      "title": "Kepler Data Release 25 Notes",
-      "url": "https://archive.stsci.edu/kepler/release_notes/release_notes25/KSCI-19065-002DRN25.pdf#page=11"
+      "title": "Kepler Data Validation I · §3.2 行带污染诊断",
+      "url": "https://arxiv.org/pdf/1803.04526#page=22",
+      "expect": "Rolling Band Contamination Diagnostic",
+      "alternate": {
+        "title": "Kepler Data Validation I · §3.2 预印本入口",
+        "url": "https://arxiv.org/abs/1803.04526"
+      }
     },
     "S019": {
-      "title": "K2 Handbook · 指向与推进器",
-      "url": "https://archive.stsci.edu/files/live/sites/mast/files/home/missions-and-data/k2/_documents/KSCI-19116-002.pdf#page=11"
+      "title": "K2 Handbook · KSCI-19116-003 推进器标记",
+      "url": "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=13",
+      "expect": "thruster",
+      "alternate": {
+        "title": "K2 双轮测光 · 位置相关系统误差",
+        "url": "https://arxiv.org/abs/1408.3853"
+      }
     },
     "S020": {
       "title": "K2 Handbook · 采样谐波",
-      "url": "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=43"
+      "url": "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=43",
+      "expect": "harmonics"
     },
     "S021": {
       "title": "Jayasinghe 等 · ASAS-SN 混光校正 §3.4",
@@ -479,7 +510,8 @@
     },
     "S025": {
       "title": "Known issues and subtleties — DP1",
-      "url": "https://dp1.lsst.io/overview/known_issues_and_subtleties.html"
+      "url": "https://dp1.lsst.io/overview/known_issues_and_subtleties.html",
+      "expect": "Known issues and subtleties"
     },
     "S026": {
       "title": "A comprehensive correction of the Gaia DR3 XP spectra",
@@ -503,31 +535,38 @@
     },
     "S031": {
       "title": "PS1 DR1 caveats - PS1 Public Archive - MAST",
-      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812227/PS1%2BDR1%2Bcaveats"
+      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812227/PS1%2BDR1%2Bcaveats",
+      "expect": "PS1 DR1 caveats"
     },
     "S032": {
       "title": "PS1 Source Extraction and Catalogs - Pan-STARRS Documentation - MAST",
-      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812351/PS1%2BSource%2BExtraction%2Band%2BCatalogs"
+      "url": "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812351/PS1%2BSource%2BExtraction%2Band%2BCatalogs",
+      "expect": "PS1 Source Extraction"
     },
     "S033": {
       "title": "DR10 bitmasks | Legacy Survey",
-      "url": "https://www.legacysurvey.org/dr10/bitmasks/"
+      "url": "https://www.legacysurvey.org/dr10/bitmasks/",
+      "expect": "DR10 bitmasks"
     },
     "S034": {
       "title": "FAQ (PDR3) | Hyper Suprime-Cam Subaru Strategic Program",
-      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/faq__pdr3/"
+      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/faq__pdr3/",
+      "expect": "FAQ (PDR3)"
     },
     "S035": {
       "title": "Known Problems (PDR3) | Hyper Suprime-Cam Subaru Strategic Program",
-      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/known-problems__pdr3/"
+      "url": "https://hsc-release.mtk.nao.ac.jp/doc/index.php/known-problems__pdr3/",
+      "expect": "Known Problems (PDR3)"
     },
     "S036": {
       "title": "Image processing flag details - SDSS DR7",
-      "url": "https://classic.sdss.org/dr7/products/catalogs/flags_detail.php"
+      "url": "https://classic.sdss.org/dr7/products/catalogs/flags_detail.php",
+      "expect": "Image processing flag details"
     },
     "S037": {
       "title": "BHM Caveats - SDSS",
-      "url": "https://www.sdss.org/dr20/bhm/caveats/"
+      "url": "https://www.sdss.org/dr20/bhm/caveats/",
+      "expect": "BHM Caveats"
     },
     "S038": {
       "title": "The Dark Energy Survey Data Release 2",
@@ -535,15 +574,18 @@
     },
     "S039": {
       "title": "Euclid Q1 · 低面亮度结构 §15.2.2",
-      "url": "https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.SS2.html"
+      "url": "https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.SS2.html",
+      "expect": "Low Surface Brightness features"
     },
     "S040": {
       "title": "Data Release Ten of LAMOST Low-Resolution Spectroscopic Survey (LRS) | LAMOST DR10 v2.0",
-      "url": "https://www.lamost.org/dr10/doc/lr-data-production-description"
+      "url": "https://www.lamost.org/dr10/doc/lr-data-production-description",
+      "expect": "Data Release Ten of LAMOST"
     },
     "S041": {
       "title": "LAMOST DR8 v1.1 中分辨产品说明",
-      "url": "https://www.lamost.org/dr8/v1.1/doc/mr-data-production-description"
+      "url": "https://www.lamost.org/dr8/v1.1/doc/mr-data-production-description",
+      "expect": "Data Release Two of LAMOST"
     },
     "S042": {
       "title": "LAMOST MRS 径向速度零点研究",
@@ -555,11 +597,13 @@
     },
     "S044": {
       "title": "DR19 Stellar Parameters - SDSS",
-      "url": "https://www.sdss.org/dr19/mwm/data/parameters/"
+      "url": "https://www.sdss.org/dr19/mwm/data/parameters/",
+      "expect": "DR19 Stellar Parameters"
     },
     "S045": {
       "title": "DR19 Moving from APOGEE DR17 to DR19 - SDSS",
-      "url": "https://sdss.org/dr19/mwm/data/dr17-to-dr19/"
+      "url": "https://sdss.org/dr19/mwm/data/dr17-to-dr19/",
+      "expect": "Moving from APOGEE DR17 to DR19"
     },
     "S046": {
       "title": "GALAH+ DR3 · 参数、元素与单线标记",
@@ -567,7 +611,8 @@
     },
     "S047": {
       "title": "Bit Masks in DESI — desidatamodel 24.9 documentation",
-      "url": "https://desidatamodel.readthedocs.io/en/24.9/bitmasks.html"
+      "url": "https://desidatamodel.readthedocs.io/en/24.9/bitmasks.html",
+      "expect": "Bit Masks in DESI"
     },
     "S048": {
       "title": "DESI · Redrock 红移质量筛选",
@@ -575,55 +620,72 @@
     },
     "S049": {
       "title": "2MASS All-Sky Data Release Explanatory Supplement: User's Guide",
-      "url": "https://irsa.ipac.caltech.edu/2MASS/download/allsky/format_psc.html"
+      "url": "https://irsa.ipac.caltech.edu/2MASS/download/allsky/format_psc.html",
+      "expect": "2MASS|User's Guide"
     },
     "S050": {
       "title": "2MASS · 扩展源混淆标志",
-      "url": "https://irsa.ipac.caltech.edu/data/2MASS/docs/releases/allsky/doc/sec4_5a.tbl1a.html"
+      "url": "https://irsa.ipac.caltech.edu/data/2MASS/docs/releases/allsky/doc/sec4_5a.tbl1a.html",
+      "expect": "2MASS|Extended Source Identification"
     },
     "S051": {
       "title": "ESO - VVVX DR1.1 published: releasing the entire Ks time series",
-      "url": "https://archive.eso.org/cms/eso-archive-news/vvvx-dr1-1-published-releasing-the-entire-ks-time-series.html"
+      "url": "https://archive.eso.org/cms/eso-archive-news/vvvx-dr1-1-published-releasing-the-entire-ks-time-series.html",
+      "expect": "VVVX DR1.1"
     },
     "S052": {
       "title": "IRSA WISE · 伪影标记",
       "url": "https://irsa.ipac.caltech.edu/onlinehelp/wise/help.pdf?id=9bd9a3f#page=48"
     },
     "S053": {
-      "title": "SAA and Moon Proximity Effects on NEOWISE",
-      "url": "https://wise2.ipac.caltech.edu/docs/doc_tree/tech/reliability_saa_moon.pdf#page=3"
+      "title": "NEOWISE 单曝光图像 · SAA_SEP 与 MOON_SEP",
+      "url": "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec3_2.html",
+      "expect": "SAA_SEP|MOON_SEP",
+      "alternate": {
+        "title": "NEOWISE 单曝光源表 · saa_sep 和 moon_masked",
+        "url": "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec2_3.html",
+        "expect": "saa_sep|moon_masked"
+      }
     },
     "S054": {
       "title": "NIRCam 1/f Noise Removal Methods - JWST User Documentation",
-      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues/nircam-1-f-noise-removal-methods"
+      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues/nircam-1-f-noise-removal-methods",
+      "expect": "NIRCam 1/f Noise"
     },
     "S055": {
       "title": "NIRCam Known Issues - JWST User Documentation",
-      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues"
+      "url": "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues",
+      "expect": "NIRCam Known Issues"
     },
     "S056": {
       "title": "MIRI Detector Performance - JWST User Documentation",
-      "url": "https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-instrumentation/miri-detector-overview/miri-detector-performance"
+      "url": "https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-instrumentation/miri-detector-overview/miri-detector-performance",
+      "expect": "MIRI Detector Performance"
     },
     "S057": {
       "title": "MIRI MRS Known Issues - JWST User Documentation",
-      "url": "https://jwst-docs.stsci.edu/known-issues/miri-known-issues/miri-mrs-known-issues"
+      "url": "https://jwst-docs.stsci.edu/known-issues/miri-known-issues/miri-mrs-known-issues",
+      "expect": "MIRI MRS Known Issues"
     },
     "S058": {
       "title": "NIRSpec IFU Known Issues - JWST User Documentation",
-      "url": "https://jwst-docs.stsci.edu/known-issues/nirspec-known-issues/nirspec-ifu-known-issues"
+      "url": "https://jwst-docs.stsci.edu/known-issues/nirspec-known-issues/nirspec-ifu-known-issues",
+      "expect": "NIRSpec IFU Known Issues"
     },
     "S059": {
       "title": "6.9 UVIS Charge Transfer Efficiency - HST User Documentation",
-      "url": "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-9-uvis-charge-transfer-efficiency"
+      "url": "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-9-uvis-charge-transfer-efficiency",
+      "expect": "UVIS Charge Transfer"
     },
     "S060": {
       "title": "8.1 Persistence in WFC3 IR - HST User Documentation",
-      "url": "https://hst-docs.stsci.edu/wfc3dhb/chapter-8-persistence-in-wfc3-ir/8-1-persistence-in-wfc3-ir"
+      "url": "https://hst-docs.stsci.edu/wfc3dhb/chapter-8-persistence-in-wfc3-ir/8-1-persistence-in-wfc3-ir",
+      "expect": "Persistence in WFC3"
     },
     "S061": {
       "title": "Pixel Phase",
-      "url": "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/calibrationfiles/pixelphase/"
+      "url": "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/calibrationfiles/pixelphase/",
+      "expect": "Corrections for Intrapixel"
     },
     "S062": {
       "title": "Spitzer IRAC 仪器手册 · 条带与列下拉",
@@ -631,27 +693,42 @@
     },
     "S063": {
       "title": "Format of the Small-Scale Structure Catalog",
-      "url": "https://irsa.ipac.caltech.edu/IRASdocs/surveys/sss_format.html"
+      "url": "https://irsa.ipac.caltech.edu/IRASdocs/surveys/sss_format.html",
+      "expect": "Small-Scale Structure Catalog"
     },
     "S064": {
-      "title": "PACS Observer's Manual",
-      "url": "https://herschel.esac.esa.int/Docs/PACS/pdf/pacs_om.pdf#page=24"
+      "title": "PACS 高通滤波对 PSF、通量和噪声的影响",
+      "url": "https://arxiv.org/abs/1211.4257",
+      "alternate": {
+        "title": "NASA PACS 制图教程 · 掩膜与高通滤波",
+        "url": "https://irsa.ipac.caltech.edu/data/Herschel/docs/nhsc/pacs/PACS-phot-Hipe12.0-tutorial.pdf#page=6",
+        "expect": "Highpass"
+      }
     },
     "S065": {
       "title": "GALEX GR6 · 数据常见问题",
-      "url": "https://galex.stsci.edu/gr6/?page=ddfaq"
+      "url": "https://galex.stsci.edu/gr6/?page=ddfaq",
+      "expect": "Galex.DDFAQ"
     },
     "S066": {
       "title": "GALEX · 测光质量与饱和",
-      "url": "https://galex.stsci.edu/doc/CTM/wiki/Public_documentation/Chapter_103.html"
+      "url": "https://galex.stsci.edu/doc/CTM/wiki/Public_documentation/Chapter_103.html",
+      "expect": "Chapter 103"
     },
     "S067": {
       "title": "Swift XRT · 堆积诊断",
-      "url": "https://www.swift.ac.uk/analysis/xrt/xrtpileup.php"
+      "url": "https://www.swift.ac.uk/analysis/xrt/xrtpileup.php",
+      "expect": "XRT threads"
     },
     "S068": {
-      "title": "Swift UVOT · 小尺度灵敏度 CALDB",
-      "url": "https://heasarc.gsfc.nasa.gov/docs/heasarc/caldb/swift/docs/uvot/uvotcaldb_sss_02b.pdf#page=2"
+      "title": "Swift UVOT · 小尺度灵敏度 CALDB 说明",
+      "url": "https://swift.gsfc.nasa.gov/caldb/docs/uvot/uvotcaldb_sss_02b.pdf#page=2",
+      "expect": "sensitivity",
+      "alternate": {
+        "title": "Swift UVOT · 小尺度灵敏度检查",
+        "url": "https://swift.gsfc.nasa.gov/analysis/uvot_digest/sss_check.html",
+        "expect": "Small Scale Sensitivity"
+      }
     },
     "S069": {
       "title": "Chandra ACIS · 堆积与 PSF 翼部",
@@ -659,23 +736,37 @@
     },
     "S070": {
       "title": "Extract a Spectrum from the ACIS Readout Streak - CIAO 4.18",
-      "url": "https://cxc.harvard.edu/ciao/threads/streakextract/index.html"
+      "url": "https://cxc.harvard.edu/ciao/threads/streakextract/index.html",
+      "expect": "ACIS Readout Streak"
     },
     "S071": {
       "title": "4.5 Pile-up",
-      "url": "https://xmm-tools.cosmos.esa.int/external/xmm_user_support/documentation/sas_usg/USG/epicpileup.html"
+      "url": "https://xmm-tools.cosmos.esa.int/external/xmm_user_support/documentation/sas_usg/USG/epicpileup.html",
+      "expect": "Pile-up"
     },
     "S072": {
       "title": "XMM-Newton Technical Note XMM-SOC-CAL-TN-0018 Page: 20",
       "url": "https://xmmweb.esac.esa.int/docs/documents/CAL-TN-0018.pdf#page=20"
     },
     "S073": {
-      "title": "Data Model: eRASS1_Main",
-      "url": "https://erosita.mpe.mpg.de/dr1/AllSkySurveyData_dr1/Catalogues_dr1/MerloniA_DR1/eRASS1_Main.html"
+      "title": "HEASARC · eRASS1 主星表伪源标记",
+      "url": "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1main.html",
+      "expect": "FLAG_SP_SNR|FLAG_SP_BPS",
+      "alternate": {
+        "title": "eRASS1 目录论文 · 伪源与区域标记",
+        "url": "https://arxiv.org/pdf/2401.17274#page=11",
+        "expect": "FLAG_SP_BPS|FLAG_SP_SNR"
+      }
     },
     "S074": {
-      "title": "Data Model: eRASS1_Hard",
-      "url": "https://erosita.mpe.mpg.de/dr1/AllSkySurveyData_dr1/Catalogues_dr1/MerloniA_DR1/eRASS1_Hard.html"
+      "title": "HEASARC · eRASS1 硬波段星表光学负载标记",
+      "url": "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1hard.html",
+      "expect": "FLAG_OPT",
+      "alternate": {
+        "title": "eRASS1 目录论文 · 光学负载",
+        "url": "https://arxiv.org/pdf/2401.17274#page=14",
+        "expect": "FLAG_OPT"
+      }
     },
     "S075": {
       "title": "NuSTAR 观测手册 · §3.4",
@@ -686,20 +777,36 @@
       "url": "https://fermi.gsfc.nasa.gov/ssc/data/access/lat/8yr_catalog/4FGL_Catalog_accepted.pdf#page=24"
     },
     "S077": {
-      "title": "ALMA · 最大结构与最短基线",
-      "url": "https://help.almascience.org/kb/articles/pdf/what-should-i-specify-for-largest-angular-structure-in-source-in-the-ot#page=1"
+      "title": "ALMA 提案指南 · LAS 与最大可恢复尺度",
+      "url": "https://almascience.eso.org/proposing/learn-more",
+      "expect": "Largest Angular Structure|Maximum Recoverable Scale",
+      "alternate": {
+        "title": "ALMA 日本站 · 角尺度与阵列构型",
+        "url": "https://almascience.nao.ac.jp/proposing/learn-more",
+        "expect": "Largest Angular Structure|Maximum Recoverable Scale"
+      }
     },
     "S078": {
-      "title": "Limitations on Imaging Performance — NRAO Science Site",
-      "url": "https://science.nrao.edu/facilities/vla/docs/manuals/oss2025b/performance/limitations-on-imaging-performance"
+      "title": "VLA 宽场成像实测 · 离轴源残差",
+      "url": "https://arxiv.org/abs/2006.08551",
+      "alternate": {
+        "title": "射电干涉去卷积 · 方向依赖误差与动态范围",
+        "url": "https://arxiv.org/abs/0805.0834"
+      }
     },
     "S079": {
-      "title": "Basic Data Products — NRAO Science Site",
-      "url": "https://science.nrao.edu/vlass/vlass-data/basic-data-products"
+      "title": "VLASS 数据产品论文 · 首历元 Quick Look 图像的位置校正",
+      "url": "https://arxiv.org/pdf/2606.27414#page=5",
+      "expect": "Epoch 1.1|metadata",
+      "alternate": {
+        "title": "VLASS 数据产品论文入口 · 见 PDF 第 5 页",
+        "url": "https://arxiv.org/abs/2606.27414"
+      }
     },
     "S080": {
       "title": "LOFAR surveys — releases",
-      "url": "https://www.lofar-surveys.org/dr2_release.html"
+      "url": "https://www.lofar-surveys.org/dr2_release.html",
+      "expect": "LOFAR surveys|LoTSS"
     },
     "S081": {
       "title": "Planck 2018 results. IV. Diffuse component separation",
@@ -728,7 +835,8 @@
       "fields": "cc_flg · ph_qual · rd_flg · JHKs",
       "question": "请给出逐波段质量与混淆标志，说明上限如何进入颜色或光谱能量分布拟合。",
       "source": "S049",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "cc_flg"
     },
     {
       "id": "2M-02",
@@ -739,7 +847,8 @@
       "fields": "XSC · cc_flg · duplicate",
       "question": "请说明怎样使用扩展源目录自己的混淆分类，列出复核图像后留下的关键目标。",
       "source": "S050",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "confusion"
     },
     {
       "id": "AL-01",
@@ -750,7 +859,8 @@
       "fields": "LAS · MRS · uv coverage · short spacings",
       "question": "请比较目标尺度与最大可恢复尺度，给出短基线或单碟对照，估计丢失通量。",
       "source": "S077",
-      "item": "B1"
+      "item": "B1",
+      "localTerm": "Maximum Recoverable Scale"
     },
     {
       "id": "AP-01",
@@ -761,7 +871,8 @@
       "fields": "logg · 元素丰度 · 演化阶段",
       "question": "请按表面重力和演化阶段匹配对照，比较标定前后丰度差和不确定度。",
       "source": "S043",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "surface gravity"
     },
     {
       "id": "AP-02",
@@ -772,7 +883,8 @@
       "fields": "Astra · flag_bad · 复合谱",
       "question": "请核对详细标志、拟合残差和关键异常星的光谱，说明如何排除复合谱误拟合。",
       "source": "S044",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "flag_bad"
     },
     {
       "id": "AP-03",
@@ -783,7 +895,8 @@
       "fields": "ASPCAP · FERRE · continuum",
       "question": "请用重复目标量化不同版本的系统差，说明统一标度后主趋势是否保留。",
       "source": "S045",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "FERRE"
     },
     {
       "id": "AS-01",
@@ -794,7 +907,8 @@
       "fields": "FWHM · 孔径 · 邻星",
       "question": "请按实际像质和孔径估计邻源贡献，说明变光归属并量化振幅稀释。",
       "source": "S021",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "blending"
     },
     {
       "id": "AS-02",
@@ -805,7 +919,8 @@
       "fields": "峰值亮度 · 相机 · 饱和校正",
       "question": "请说明最大光附近是否饱和，比较去除或重建饱和点后的幅度及周期。",
       "source": "S022",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "saturation"
     },
     {
       "id": "AT-01",
@@ -816,7 +931,8 @@
       "fields": "control light curves · flux · 局部背景",
       "question": "请展示邻近空白位置的控制光变，报告附加噪声与同夜相关性对弱检出的影响。",
       "source": "S023",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "control light curves"
     },
     {
       "id": "CH-01",
@@ -827,7 +943,8 @@
       "fields": "ACIS · pile-up · frame time · grade",
       "question": "请估计每帧堆积程度，比较翼部提取或堆积模型对硬度和通量的影响。",
       "source": "S069",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "pileup"
     },
     {
       "id": "CH-02",
@@ -838,7 +955,8 @@
       "fields": "readout streak · CHIPX · CHIPY",
       "question": "请叠加读出方向与提取区域，并说明移除条纹后是否仍有独立检出。",
       "source": "S070",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "readout streak"
     },
     {
       "id": "CR-01",
@@ -849,7 +967,8 @@
       "fields": "变源母表 · period selection · detection",
       "question": "请明确母样本、变源筛选与周期识别三个分母，如何将漏检传播到发生率？",
       "source": "S030",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "periodic variables"
     },
     {
       "id": "DE-01",
@@ -860,7 +979,8 @@
       "fields": "DR2 · PSF · 深度 · 分类",
       "question": "请注明复现的质量筛选和类别定义，比较不同星等、PSF 或深度下分类互混对计数的影响。",
       "source": "S038",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "morphological"
     },
     {
       "id": "DI-01",
@@ -871,7 +991,8 @@
       "fields": "ZWARN · Redrock · QA",
       "question": "请逐位说明红移警告的处理方式，核对低信噪比和重复观测的红移不一致率。",
       "source": "S047",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "ZWARN"
     },
     {
       "id": "DI-02",
@@ -882,7 +1003,8 @@
       "fields": "DELTACHI2 · ZWARN · 光谱特征",
       "question": "请说明如何按目标类别筛选可靠红移，并量化改变阈值后错认和漏选对分布的影响。",
       "source": "S048",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "DELTACHI2"
     },
     {
       "id": "ER-01",
@@ -893,7 +1015,8 @@
       "fields": "FLAG_SP_BPS · FLAG_SP_SNR",
       "question": "请列出候选与风险区域的关系，检查曝光图、局部背景和源形态。",
       "source": "S073",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "FLAG_SP_BPS"
     },
     {
       "id": "ER-02",
@@ -904,7 +1027,8 @@
       "fields": "FLAG_OPT · 亮星对应体",
       "question": "请排查光学负载标记并比较其他能段、时段或独立 X 射线观测。",
       "source": "S074",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "FLAG_OPT"
     },
     {
       "id": "EU-01",
@@ -915,7 +1039,8 @@
       "fields": "MER · VIS · NIR · surface brightness",
       "question": "请说明使用的制图层级，用注入模型或其他数据产品量化尺度相关的通量损失。",
       "source": "S039",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "surface brightness"
     },
     {
       "id": "FE-01",
@@ -926,7 +1051,8 @@
       "fields": "4FGL · diffuse model · TS · residual map",
       "question": "请给出残差图，并比较替代弥散背景模型下的检验统计量、位置和通量。",
       "source": "S076",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "diffuse model"
     },
     {
       "id": "GA-01",
@@ -937,7 +1063,8 @@
       "fields": "vari_spurious_signals · spearman_corr_ipd_g_fov · scan_angle_model_ampl_sig_g_fov",
       "question": "请给出亮度或残差随扫描角的分布，并在相同历元上比较加入二倍角项前后的周期、振幅和误差。",
       "source": "S001",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "spearman_corr_ipd_g_fov"
     },
     {
       "id": "GA-02",
@@ -948,7 +1075,8 @@
       "fields": "spurious_signal · phot_g_corr_ipd · commanded_scan_law · FoV",
       "question": "请说明角度、时刻和视场如何对齐，列出纯时间、纯扫描角及联合模型的结果，并检查二倍角和四倍角与天体周期的简并。",
       "source": "S002",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "phot_g_corr_ipd"
     },
     {
       "id": "GA-03",
@@ -959,7 +1087,8 @@
       "fields": "astro_circ_freq · astro_circ_scanangle_freq_offset · astro_circ_scanangle_freq_fap",
       "question": "请比较包含和不包含扫描角谐波的轨道解，标明主频偏移、假警报以及候选名单变化。",
       "source": "S002",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "astro_circ_freq"
     },
     {
       "id": "GA-04",
@@ -970,7 +1099,8 @@
       "fields": "parallax · G · 颜色 · 黄纬 · 解类型",
       "question": "请给出适配本版本、解类型和颜色范围的零点方案，以及替代标定对距离或梯度的影响。",
       "source": "S003",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "ecliptic latitude"
     },
     {
       "id": "GA-05",
@@ -981,7 +1111,8 @@
       "fields": "RUWE · 天区 · 星等 · 颜色 · 入选概率",
       "question": "请按天区、星等和颜色给出逐步留存率，检验质量筛选是否优先删除研究中的双星或特殊源。",
       "source": "S004",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "RUWE"
     },
     {
       "id": "GA-06",
@@ -992,7 +1123,8 @@
       "fields": "XP · BP/RP · contaminated · blended · transit",
       "question": "请注明光谱本身的有效观测数和污染指标来自哪张表，并比较排除高污染源前后的谱形或分类。",
       "source": "S005",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "contaminated or blended"
     },
     {
       "id": "GA-07",
@@ -1003,7 +1135,8 @@
       "fields": "XP · covariance · correlation · 系数协方差",
       "question": "请说明协方差怎样进入拟合，并比较考虑相关性后关键参数区间或谱线显著性的变化。",
       "source": "S006",
-      "item": "D2"
+      "item": "D2",
+      "localTerm": "covariance"
     },
     {
       "id": "GA-08",
@@ -1014,7 +1147,8 @@
       "fields": "GSP-Phot · mh_gspphot · Teff · logg",
       "question": "请给出与同一温度和亮度范围内光谱基准的偏差，说明该偏差对所报金属丰度差异的影响。",
       "source": "S007",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "metallicity"
     },
     {
       "id": "GA-09",
@@ -1025,7 +1159,8 @@
       "fields": "NSS · nss_two_body_orbit · 轨道选择",
       "question": "请列出轨道样本的入选条件，说明筛选随周期和角距离变化时总体比例是否仍成立。",
       "source": "S008",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "selection"
     },
     {
       "id": "GA-10",
@@ -1036,7 +1171,8 @@
       "fields": "all_source_rvs · rv_invalid_reason · contamination",
       "question": "请逐源核查污染标志、关键谱段和重复历元，说明剔除可疑历元后高速或谱线异常是否保留。",
       "source": "S009",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "rv_invalid_reason"
     },
     {
       "id": "GA-11",
@@ -1047,7 +1183,8 @@
       "fields": "rvs_epoch_parameters_single · emission_lines · 失效原因",
       "question": "请列出各类失效历元与轨道相位的关系，说明缺失是否改变速度振幅或偏心率。",
       "source": "S010",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "emission_lines"
     },
     {
       "id": "GA-12",
@@ -1058,7 +1195,8 @@
       "fields": "XP · BP−RP · G · 标准星",
       "question": "请按颜色、星等比较标准星或独立光谱的残差，并说明校正前后目标特征的变化。",
       "source": "S026",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "color"
     },
     {
       "id": "GA-13",
@@ -1069,7 +1207,8 @@
       "fields": "radial_velocity · RVS · 多历元光谱",
       "question": "请逐一核查速度极值对应的独立光谱或多次观测，区分轨道变化、测量问题和系统速度。",
       "source": "S027",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "radial velocities"
     },
     {
       "id": "GEN-01",
@@ -1080,7 +1219,8 @@
       "fields": "selection function · completeness · contamination",
       "question": "请给出母样本、逐步入选数和适用范围，说明校正选择效应后估计值及区间如何变化。",
       "source": "S082",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "selection function"
     },
     {
       "id": "GEN-02",
@@ -1091,7 +1231,8 @@
       "fields": "Lomb–Scargle · alias · sampling window",
       "question": "请给出实际时间戳的采样窗、主要竞争周期和留出时段的相位检验。",
       "source": "S083",
-      "item": "D3"
+      "item": "D3",
+      "localTerm": "alias"
     },
     {
       "id": "GEN-03",
@@ -1102,7 +1243,8 @@
       "fields": "误差分布 · 权重 · leave-one-out",
       "question": "请列出误差分布和高权重记录，给出合理降权、分组剔除或误差重标定前后的效应量与区间。",
       "source": "S084",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "uncertainties"
     },
     {
       "id": "GL-01",
@@ -1113,7 +1255,8 @@
       "fields": "flag_sp · flag_X_fe · ind_flag__X",
       "question": "请列出目标元素各质量位、可用线数和异常星的拟合残差，并比较可靠谱线子集结果。",
       "source": "S046",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "flag_sp"
     },
     {
       "id": "GX-01",
@@ -1124,7 +1267,8 @@
       "fields": "FUV/NUV · artifact · bright star",
       "question": "请检查 FUV 和 NUV 的伪影区域与亮星几何关系，提供其他访问或图像的定位核对。",
       "source": "S065",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "artifact"
     },
     {
       "id": "GX-02",
@@ -1135,18 +1279,20 @@
       "fields": "saturation · count rate · PSF",
       "question": "请说明最亮目标是否超过相应波段的有效测量范围，并用可靠对照测光复核。",
       "source": "S066",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "saturation"
     },
     {
       "id": "HP-01",
       "survey": "HP",
       "release": "PACS",
       "product": "扫描制图",
-      "risk": "高通滤波宽度影响低频噪声和可恢复结构尺度。",
+      "risk": "高通滤波与源掩膜可能改变噪声和通量恢复。扩展结构的损失需按目标尺度单独验证。",
       "fields": "PACS · high-pass filter · mask",
       "question": "请注明制图算法、滤波窗与源掩膜，利用替代图或注入估计扩展通量损失。",
       "source": "S064",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "masking"
     },
     {
       "id": "HS-01",
@@ -1157,7 +1303,8 @@
       "fields": "deblender · parent · undeblended_convolvedflux",
       "question": "请用原始母图上的 PSF 匹配孔径或其他独立测量检查颜色，并比较不同拥挤度的偏差。",
       "source": "S034",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "deblend"
     },
     {
       "id": "HS-02",
@@ -1168,7 +1315,8 @@
       "fields": "CModel · coadd · sky",
       "question": "请核查异常亮源的叠图与背景，并展示替代孔径或局部背景处理对总光度的影响。",
       "source": "S035",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "cmodel"
     },
     {
       "id": "HSX-01",
@@ -1179,7 +1327,8 @@
       "fields": "CTE · UVIS · post-flash · Y 坐标",
       "question": "请说明像素级 CTE 校正版本，检查残差随探测器行位置和背景变化的趋势。",
       "source": "S059",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "post-flash"
     },
     {
       "id": "HSX-02",
@@ -1190,7 +1339,8 @@
       "fields": "persistence · WFC3/IR · exposure history",
       "question": "请给出前序曝光或余像预测图，并用不同抖动位置的测量核实候选。",
       "source": "S060",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "persistence"
     },
     {
       "id": "IA-01",
@@ -1201,7 +1351,8 @@
       "fields": "cirrus · confusion · 60/100 μm",
       "question": "请核对本地卷云背景和混淆标记，区分未观测、未检出与可用上限。",
       "source": "S063",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "cirrus"
     },
     {
       "id": "JW-01",
@@ -1212,7 +1363,8 @@
       "fields": "1/f · detector rows · background",
       "question": "请在探测器坐标检查条带，比较不同源掩膜和去条带处理对目标通量及空孔径噪声的影响。",
       "source": "S054",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "1/f"
     },
     {
       "id": "JW-02",
@@ -1223,7 +1375,8 @@
       "fields": "snowballs · jump · DQ · dither",
       "question": "请对照各次抖动曝光和跳变掩膜，检查候选是否仅在某次曝光的受损像素中出现。",
       "source": "S055",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "snowball"
     },
     {
       "id": "JW-03",
@@ -1234,7 +1387,8 @@
       "fields": "persistence · latents · detector coordinates",
       "question": "请回查前序曝光中同一探测器位置的亮源，比较不同抖动位置和时间间隔的信号。",
       "source": "S056",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "persistence"
     },
     {
       "id": "JW-04",
@@ -1245,7 +1399,8 @@
       "fields": "MRS · fringe flat · residual fringe",
       "question": "请展示目标谱线附近的残余条纹，比较替代条纹处理及各抖动位置独立提取的线通量。",
       "source": "S057",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "fringe"
     },
     {
       "id": "JW-05",
@@ -1256,7 +1411,8 @@
       "fields": "MSA · msaflagopen · leakage · IFU",
       "question": "请检查常开快门标记及各次曝光，说明屏蔽泄漏区域后空间结构和线强是否保留。",
       "source": "S058",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "leak"
     },
     {
       "id": "K2-01",
@@ -1267,7 +1423,8 @@
       "fields": "thruster · centroid · campaign",
       "question": "请比较通量与质心轨迹、推进器事件的关系，改变滚转校正后信号是否保留？",
       "source": "S019",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "thruster"
     },
     {
       "id": "K2-02",
@@ -1278,7 +1435,8 @@
       "fields": "SC · LC comb · 频谱",
       "question": "请叠加已知梳状频率和同通道安静星的谱峰，报告重合及独立验证。",
       "source": "S020",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "harmonics"
     },
     {
       "id": "KP-01",
@@ -1289,7 +1447,8 @@
       "fields": "rolling band · RBA · Dynablack",
       "question": "请将候选凌日与相应 CCD 行和时段的行带指标对齐，剔除可疑事件后重算周期与深度。",
       "source": "S018",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "rolling band contamination diagnostic"
     },
     {
       "id": "LA-01",
@@ -1300,7 +1459,8 @@
       "fields": "andmask · ormask · S/N · -9999",
       "question": "请说明如何排除无效信噪比并逐像素核对诊断谱线覆盖区的掩膜，报告可用像素数。",
       "source": "S040",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "andmask"
     },
     {
       "id": "LA-02",
@@ -1311,7 +1471,8 @@
       "fields": "LRS · PCA · 天光线 · 观测系波长",
       "question": "请把关键谱线标回观测波长，检查天光残差、同板其他光谱和不同历元结果。",
       "source": "S040",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "PCA"
     },
     {
       "id": "LA-03",
@@ -1322,7 +1483,8 @@
       "fields": "MRS · rv_br_flag · 蓝红臂",
       "question": "请解释所用速度标志，比较两臂与各次光谱的速度，说明极端值是否由低质量拟合产生。",
       "source": "S041",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "rv_br_flag"
     },
     {
       "id": "LA-04",
@@ -1333,7 +1495,8 @@
       "fields": "MRS · RVZP · spectrograph · exposure",
       "question": "请用稳定参考星按曝光和光谱仪估算零点，展示校正前后的速度振幅与可信区间。",
       "source": "S042",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "spectrograph"
     },
     {
       "id": "LF-01",
@@ -1344,7 +1507,8 @@
       "fields": "144 MHz · flux scale · ionosphere",
       "question": "请把绝对通量标度和位置依赖残差纳入误差预算，报告对谱指数或变源判断的影响。",
       "source": "S080",
-      "item": "D2"
+      "item": "D2",
+      "localTerm": "flux scale"
     },
     {
       "id": "LS-01",
@@ -1355,7 +1519,8 @@
       "fields": "MASKBITS · WISEM2 · SATUR_I",
       "question": "请按波段列出掩膜影响的天区和对象数，并在扣除遮挡面积后复核源密度。",
       "source": "S033",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "WISEM2"
     },
     {
       "id": "LS-02",
@@ -1366,7 +1531,8 @@
       "fields": "ANYMASK · ALLMASK",
       "question": "请说明使用哪个掩膜及物理理由，比较两种条件下高低覆盖区的入选率。",
       "source": "S033",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "ANYMASK"
     },
     {
       "id": "NS-01",
@@ -1377,7 +1543,8 @@
       "fields": "ghost rays · stray light · off-axis",
       "question": "请检查离轴亮源、探测器图案和两模块结果，报告换背景区或屏蔽后的显著性。",
       "source": "S075",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "stray light"
     },
     {
       "id": "OG-01",
@@ -1388,7 +1555,8 @@
       "fields": "blending · 邻星周期 · 差分质心",
       "question": "请检查附近天体的周期与差分像质心，说明额外信号为何可归属于该系统。",
       "source": "S024",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "blending"
     },
     {
       "id": "PL-01",
@@ -1399,7 +1567,8 @@
       "fields": "CMB · component separation · end-to-end simulations",
       "question": "请比较不同成分分离图、天空掩膜与模拟，说明残余噪声对目标尺度的影响。",
       "source": "S081",
-      "item": "D2"
+      "item": "D2",
+      "localTerm": "end-to-end"
     },
     {
       "id": "PS-01",
@@ -1410,7 +1579,8 @@
       "fields": "warp · stack · WCS · 极区",
       "question": "请用单历元图像与外部位置基准核对双像，给出对齐前后的位置差。",
       "source": "S031",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "warp"
     },
     {
       "id": "PS-02",
@@ -1421,7 +1591,8 @@
       "fields": "Object Flags · Detection Flags",
       "question": "请给出所用表和各层筛选条件，核实异常测光是否集中在少数检测中。",
       "source": "S032",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "Detection Flags"
     },
     {
       "id": "RU-01",
@@ -1432,7 +1603,8 @@
       "fields": "Object · DiaObject · crowding",
       "question": "请注明使用直接成像还是差分目录，并分拥挤程度估计源恢复率及其对计数的影响。",
       "source": "S025",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "crowding"
     },
     {
       "id": "SD-01",
@@ -1443,7 +1615,8 @@
       "fields": "PhotoObj · flags · 饱和 · deblend",
       "question": "请按实际版本解释逐波段质量位，并比较只保留可靠测光后候选序列是否稳定。",
       "source": "S036",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "saturated"
     },
     {
       "id": "SD-02",
@@ -1454,7 +1627,8 @@
       "fields": "ZWARNING · 光谱模板 · S/N",
       "question": "请列出触发红移警告的比例，给出关键谱线与替代红移解或独立光谱的核对。",
       "source": "S037",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "ZWARNING"
     },
     {
       "id": "SP-01",
@@ -1465,7 +1639,8 @@
       "fields": "pixel phase · centroid · gain map",
       "question": "请比较残差与亚像素质心位置的关系，报告像素相位校正对深度或振幅的影响。",
       "source": "S061",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "pixel phase"
     },
     {
       "id": "SP-02",
@@ -1476,7 +1651,8 @@
       "fields": "column pulldown · banding · CBCD",
       "question": "请对照校正前后的图像和独立抖动帧，检查目标是否与亮星所在行列重合。",
       "source": "S062",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "banding"
     },
     {
       "id": "SW-01",
@@ -1487,7 +1663,8 @@
       "fields": "XRT · pile-up · PSF · annulus",
       "question": "请用 PSF 翼部检查堆积，比较不同内半径、相应响应校正后的通量和谱参数。",
       "source": "S067",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "annulus"
     },
     {
       "id": "SW-02",
@@ -1498,7 +1675,8 @@
       "fields": "UVOT · SSS · detector coordinates · CALDB",
       "question": "请核对变暗历元的探测器坐标和灵敏度图，报告移除可疑区域后的变化。",
       "source": "S068",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "sensitivity"
     },
     {
       "id": "TE-01",
@@ -1509,7 +1687,8 @@
       "fields": "SAP_FLUX · PDCSAP_FLUX · CBV",
       "question": "请比较 SAP 和 PDCSAP 的关键趋势，并用注入回收或独立去趋势估计振幅损失。",
       "source": "S015",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "PDCSAP"
     },
     {
       "id": "TE-02",
@@ -1520,7 +1699,8 @@
       "fields": "QUALITY · sector · 背景 · release notes",
       "question": "请按扇区核对异常时段和质量位，展示事件与背景或附近恒星同步变化的检查结果。",
       "source": "S016",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "quality"
     },
     {
       "id": "TE-03",
@@ -1531,7 +1711,8 @@
       "fields": "FFI · Gaia 邻星 · PSF · 孔径",
       "question": "请提供事件内外像素差图或邻源建模，比较不同孔径及邻星扣除后的振幅和定位。",
       "source": "S017",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "TGLC"
     },
     {
       "id": "TM-01",
@@ -1542,29 +1723,32 @@
       "fields": "L band · 响应曲线 · 颜色项",
       "question": "请说明如何处理 L 带与其他巡天的通带差异，提供按颜色或相位分组的转换残差。",
       "source": "S029",
-      "item": "D1"
+      "item": "D1",
+      "localTerm": "band"
     },
     {
       "id": "VL-01",
       "survey": "VL",
       "release": "按观测设置",
       "product": "宽场成像",
-      "risk": "离轴亮源和不充分去卷积会限制动态范围。",
+      "risk": "离轴亮源若未充分建模，去卷积残差可能限制动态范围。",
       "fields": "sidelobe · dynamic range · CLEAN · off-axis",
       "question": "请在残差图上核对亮源旁瓣，改变成像权重或亮源模型后弱源是否仍可见？",
       "source": "S078",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "deconvolution"
     },
     {
       "id": "VS-01",
       "survey": "VS",
       "release": "Epoch 1",
-      "product": "跨历元成像",
-      "risk": "首历元不同存档副本的位置校正状态可能不同。",
-      "fields": "Quick Look · position correction · archive",
+      "product": "Quick Look 跨历元成像",
+      "risk": "首历元 Quick Look 图像曾因存档副本不同而存在位置校正差异。当前副本需按版本核实。",
+      "fields": "Quick Look · position correction · archive · w-term · Epoch 1.1/1.2",
       "question": "请注明首历元图像的具体来源与校正版本，用固定背景源检查跨历元位置偏差。",
       "source": "S079",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "Epoch 1.1"
     },
     {
       "id": "VV-01",
@@ -1575,7 +1759,8 @@
       "fields": "Ks · pawprint · seeing · saturation",
       "question": "请展示亮星峰值和星等残差对视宁度的依赖，去除饱和观测后振幅是否稳定？",
       "source": "S051",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "saturat"
     },
     {
       "id": "WI-01",
@@ -1586,7 +1771,8 @@
       "fields": "artifact flags · W1/W2 · 图像位置",
       "question": "请给出各波段伪影标记和目标附近的影像，检查不同扫描方向或时段的信号是否复现。",
       "source": "S052",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "artifact"
     },
     {
       "id": "WI-02",
@@ -1594,10 +1780,11 @@
       "release": "NEOWISE 单曝光",
       "product": "W1/W2 弱检出",
       "risk": "南大西洋异常区附近或接近月球时的单次弱检出可能不可靠。",
-      "fields": "saa_sep · 月球距离 · 单次曝光",
-      "question": "请列出相关时段与受影响点数，并按访问批次比较移除可疑帧前后的趋势与误差。",
+      "fields": "SAA_SEP · MOON_SEP（图像元数据）· saa_sep · moon_masked（源表）· 月球距离 · 单次曝光",
+      "question": "请区分图像元数据中的角距离和源表中的月球掩膜标志，列出相关时段与受影响点数，按访问批次比较移除可疑帧前后的趋势与误差。",
       "source": "S053",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "SAA_SEP"
     },
     {
       "id": "XM-01",
@@ -1608,7 +1795,8 @@
       "fields": "EPIC · epatplot · PATTERN",
       "question": "请给出图样分布检查，并比较移除核心、重建响应后关键谱参数的变化。",
       "source": "S071",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "epatplot"
     },
     {
       "id": "XM-02",
@@ -1619,7 +1807,8 @@
       "fields": "background flare · GTI · MOS/pn",
       "question": "请展示背景光变、好时间段及剩余曝光，用不同背景筛选复核主信号。",
       "source": "S072",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "soft proton"
     },
     {
       "id": "ZT-01",
@@ -1630,7 +1819,8 @@
       "fields": "BIT05 · 32 · field/CCD/qid · airmass · 像素掩膜",
       "question": "请标出关键曝光，检查目标及背景环的科学图、鬼影掩膜、对侧亮星和不同指向。如果掩膜为空，请说明如何排查漏标。",
       "source": "S011",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "BIT05"
     },
     {
       "id": "ZT-02",
@@ -1641,7 +1831,8 @@
       "fields": "BIT06 · 64 · OBSMJD",
       "question": "请核对受影响时间范围与实际掩膜位，报告排除这些曝光后事件或周期是否仍存在。",
       "source": "S011",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "BIT06"
     },
     {
       "id": "ZT-03",
@@ -1652,7 +1843,8 @@
       "fields": "catflags · bit 15 · INFOBITS",
       "question": "请说明实际使用的产品和位筛选，给出各标志影响的测点数，并比较只去除问题曝光与严格筛选的结果。",
       "source": "S012",
-      "item": "C1"
+      "item": "C1",
+      "localTerm": "catflags"
     },
     {
       "id": "ZT-04",
@@ -1663,7 +1855,8 @@
       "fields": "mag · magerr · 检出限 · upper limits",
       "question": "请按亮度和相位列出有效观测与未检出次数，并用强制测光或删失模型复核振幅。",
       "source": "S013",
-      "item": "B2"
+      "item": "B2",
+      "localTerm": "upper limits"
     },
     {
       "id": "ZT-05",
@@ -1674,7 +1867,8 @@
       "fields": "forcediffimfluxunc · field · filter · 基线残差",
       "question": "请给出同场同滤镜静默期归一化残差的分布，说明重新标定误差后事件显著性与候选数怎样变化。",
       "source": "S014",
-      "item": "D2"
+      "item": "D2",
+      "localTerm": "forcediffimfluxunc"
     },
     {
       "id": "ZT-06",
@@ -1685,7 +1879,8 @@
       "fields": "clrcoeff · pcolor · filter",
       "question": "请说明颜色转换在哪一步生效，并展示不同颜色或场次的残差及对主效应的影响。",
       "source": "S013",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "pcolor"
     },
     {
       "id": "ZT-07",
@@ -1696,7 +1891,8 @@
       "fields": "zeropoint · airmass · seeing · 参考星",
       "question": "请比较同场稳定星在相同历元的残差及零点漂移，说明校正对所报趋势的影响。",
       "source": "S028",
-      "item": "C2"
+      "item": "C2",
+      "localTerm": "zeropoint"
     }
   ]
 }

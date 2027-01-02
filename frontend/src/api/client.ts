@@ -379,10 +379,12 @@ export interface TaskAuthoringSubmission {
   package_sha256: string;
   status: string;
   score: number | null;
-  grade: string;
+  grade: string | null;
   passed: boolean;
   pending_review?: boolean;
   review_status?: string;
+  review_label?: string;
+  rankable?: boolean;
   error_message?: string | null;
   created_at?: string | null;
   reviewed_at?: string | null;
@@ -645,6 +647,8 @@ export interface AdminAuthorSubmission {
   passed?: boolean | null;
   pending_review?: boolean;
   review_status?: string;
+  review_label?: string;
+  rankable?: boolean;
   review?: Record<string, unknown> | null;
   created_at: string;
   reviewed_at?: string | null;

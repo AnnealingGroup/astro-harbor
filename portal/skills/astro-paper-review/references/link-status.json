@@ -1,0 +1,545 @@
+{
+  "catalog": "2026-12-28.2",
+  "links": {
+    "https://almascience.eso.org/proposing/learn-more": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:59+00:00",
+      "expect": "Largest Angular Structure|Maximum Recoverable Scale",
+      "status": "ok"
+    },
+    "https://almascience.nao.ac.jp/proposing/learn-more": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:59+00:00",
+      "expect": "Largest Angular Structure|Maximum Recoverable Scale",
+      "status": "ok"
+    },
+    "https://archive.eso.org/cms/eso-archive-news/vvvx-dr1-1-published-releasing-the-entire-ks-time-series.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:55+00:00",
+      "expect": "VVVX DR1.1",
+      "status": "ok"
+    },
+    "https://archive.stsci.edu/hlsp/tglc": {
+      "http": 200,
+      "checked": "2026-12-28T12:55:15+00:00",
+      "expect": "TGLC",
+      "status": "ok"
+    },
+    "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=13": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:14+00:00",
+      "expect": "thruster",
+      "status": "ok"
+    },
+    "https://archive.stsci.edu/k2/manuals/k2_handbook.pdf#page=43": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:14+00:00",
+      "expect": "harmonics",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/0805.0834": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:07+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1008.4686": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:27+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1211.4257": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:58+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1405.4290": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:41+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1408.3853": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:06+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1703.09824": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:23+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1803.04526": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:03+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/1807.06208": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:17+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2006.08551": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:04+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2012.01742": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:33+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2101.05765": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:44+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2106.07653": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:20+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2111.04127": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:37+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2206.05726": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:53+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2206.06138": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:50+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2206.06143": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:45+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2212.11971": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:33+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2301.03704": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:39+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2303.03420": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:48+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2304.08394": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:28+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2401.12006": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:32+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2403.08067": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:51+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2404.15405": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:20+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2507.07558": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:35+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2606.27414": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:45+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/abs/2608.07962": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:48+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/1803.04526#page=22": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:01+00:00",
+      "expect": "Rolling Band Contamination Diagnostic",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/1901.00009#page=4": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:20+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2109.11155#page=2": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:39+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2206.06143#page=15": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:43+00:00",
+      "expect": "contaminated or blended",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2401.17274#page=11": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:02+00:00",
+      "expect": "FLAG_SP_BPS|FLAG_SP_SNR",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2401.17274#page=14": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:02+00:00",
+      "expect": "FLAG_OPT",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2405.16593#page=26": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:57+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2503.05909#page=3": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:28+00:00",
+      "status": "ok"
+    },
+    "https://arxiv.org/pdf/2606.27414#page=5": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:43+00:00",
+      "expect": "Epoch 1.1|metadata",
+      "status": "ok"
+    },
+    "https://classic.sdss.org/dr7/products/catalogs/flags_detail.php": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:50+00:00",
+      "expect": "Image processing flag details",
+      "status": "ok"
+    },
+    "https://cxc.harvard.edu/cal/Acis/Papers/wing_analysis_rev1b.pdf#page=21": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:48+00:00",
+      "status": "ok"
+    },
+    "https://cxc.harvard.edu/ciao/threads/streakextract/index.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:50+00:00",
+      "expect": "ACIS Readout Streak",
+      "status": "ok"
+    },
+    "https://desidatamodel.readthedocs.io/en/24.9/bitmasks.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:52+00:00",
+      "expect": "Bit Masks in DESI",
+      "status": "ok"
+    },
+    "https://docs.datacentral.org.au/documents/34/galah_dr3_201105.pdf#page=33": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:54+00:00",
+      "status": "ok"
+    },
+    "https://dp1.lsst.io/overview/known_issues_and_subtleties.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:46+00:00",
+      "expect": "Known issues and subtleties",
+      "status": "ok"
+    },
+    "https://euclid.esac.esa.int/dr/q1/expsup/Ch15.S2.SS2.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:51+00:00",
+      "expect": "Low Surface Brightness features",
+      "status": "ok"
+    },
+    "https://fermi.gsfc.nasa.gov/ssc/data/access/lat/8yr_catalog/4FGL_Catalog_accepted.pdf#page=24": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:07+00:00",
+      "status": "ok"
+    },
+    "https://galex.stsci.edu/doc/CTM/wiki/Public_documentation/Chapter_103.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:41+00:00",
+      "expect": "Chapter 103",
+      "status": "ok"
+    },
+    "https://galex.stsci.edu/gr6/?page=ddfaq": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:39+00:00",
+      "expect": "Galex.DDFAQ",
+      "status": "ok"
+    },
+    "https://gea.esac.esa.int/archive/documentation/GDR3/Gaia_archive/chap_datamodel/sec_dm_performance_verification/ssec_dm_vari_spurious_signals.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:32+00:00",
+      "expect": "vari_spurious_signals",
+      "status": "ok"
+    },
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Data_analysis/chap_cu7var/sec_cu7var_spursig/ssec_cu7var_spursig_calibration.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:34+00:00",
+      "expect": "Spurious Signal|Calibration models",
+      "status": "ok"
+    },
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_epoch_parameters_single.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:39+00:00",
+      "expect": "rvs_epoch_parameters_single",
+      "status": "ok"
+    },
+    "https://gea.esac.esa.int/archive/documentation/GDR4/Gaia_archive/chap_datamodel/sec_dm_spectroscopy/ssec_dm_rvs_mean_spectrum.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:36+00:00",
+      "expect": "rvs_mean_spectrum",
+      "status": "ok"
+    },
+    "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1hard.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:43+00:00",
+      "expect": "FLAG_OPT",
+      "status": "ok"
+    },
+    "https://heasarc.gsfc.nasa.gov/W3Browse/all/erass1main.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:42+00:00",
+      "expect": "FLAG_SP_SNR|FLAG_SP_BPS",
+      "status": "ok"
+    },
+    "https://heasarc.gsfc.nasa.gov/docs/nustar/NuSTAR_observatory_guide-v1.0.pdf#page=14": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:35+00:00",
+      "status": "ok"
+    },
+    "https://heasarc.gsfc.nasa.gov/docs/tess/TESS-Intro.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:34+00:00",
+      "expect": "TESS Intro",
+      "status": "ok"
+    },
+    "https://heasarc.gsfc.nasa.gov/docs/tess/data_release_notes.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:40+00:00",
+      "expect": "TESS Data Release Notes",
+      "status": "ok"
+    },
+    "https://hsc-release.mtk.nao.ac.jp/doc/index.php/faq__pdr3/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:31+00:00",
+      "expect": "FAQ (PDR3)",
+      "status": "ok"
+    },
+    "https://hsc-release.mtk.nao.ac.jp/doc/index.php/known-problems__pdr3/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:35+00:00",
+      "expect": "Known Problems (PDR3)",
+      "status": "ok"
+    },
+    "https://hst-docs.stsci.edu/wfc3dhb/chapter-8-persistence-in-wfc3-ir/8-1-persistence-in-wfc3-ir": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:44+00:00",
+      "expect": "Persistence in WFC3",
+      "status": "ok"
+    },
+    "https://hst-docs.stsci.edu/wfc3ihb/chapter-6-uvis-imaging-with-wfc3/6-9-uvis-charge-transfer-efficiency": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:41+00:00",
+      "expect": "UVIS Charge Transfer",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/2MASS/download/allsky/format_psc.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:38+00:00",
+      "expect": "2MASS|User's Guide",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/IRASdocs/surveys/sss_format.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:02+00:00",
+      "expect": "Small-Scale Structure Catalog",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/2MASS/docs/releases/allsky/doc/sec4_5a.tbl1a.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:39+00:00",
+      "expect": "2MASS|Extended Source Identification",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/Herschel/docs/nhsc/pacs/PACS-phot-Hipe12.0-tutorial.pdf#page=6": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:18+00:00",
+      "expect": "Highpass",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/calibrationfiles/pixelphase/": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:17+00:00",
+      "expect": "Corrections for Intrapixel",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/SPITZER/docs/irac/iracinstrumenthandbook/IRAC_Instrument_Handbook.pdf#page=136": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:01+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec2_3.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:40+00:00",
+      "expect": "saa_sep|moon_masked",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/WISE/docs/release/NEOWISE/expsup/sec3_2.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:39+00:00",
+      "expect": "SAA_SEP|MOON_SEP",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/releases/dr24/ztf_release_notes_dr24.pdf#page=10": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:29+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_extended_cautionary_notes.pdf#page=4": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:32+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_extended_cautionary_notes.pdf#page=9": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:32+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_forced_photometry.pdf#page=13": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:36+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/data/ZTF/docs/ztf_pipelines_deliverables.pdf#page=26": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:19+00:00",
+      "status": "ok"
+    },
+    "https://irsa.ipac.caltech.edu/onlinehelp/wise/help.pdf?id=9bd9a3f#page=48": {
+      "http": 200,
+      "checked": "2026-12-28T12:53:14+00:00",
+      "status": "ok"
+    },
+    "https://jwst-docs.stsci.edu/jwst-mid-infrared-instrument/miri-instrumentation/miri-detector-overview/miri-detector-performance": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:44+00:00",
+      "expect": "MIRI Detector Performance",
+      "status": "ok"
+    },
+    "https://jwst-docs.stsci.edu/known-issues/miri-known-issues/miri-mrs-known-issues": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:49+00:00",
+      "expect": "MIRI MRS Known Issues",
+      "status": "ok"
+    },
+    "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:38+00:00",
+      "expect": "NIRCam Known Issues",
+      "status": "ok"
+    },
+    "https://jwst-docs.stsci.edu/known-issues/nircam-known-issues/nircam-1-f-noise-removal-methods": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:34+00:00",
+      "expect": "NIRCam 1/f Noise",
+      "status": "ok"
+    },
+    "https://jwst-docs.stsci.edu/known-issues/nirspec-known-issues/nirspec-ifu-known-issues": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:42+00:00",
+      "expect": "NIRSpec IFU Known Issues",
+      "status": "ok"
+    },
+    "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812227/PS1%2BDR1%2Bcaveats": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:33+00:00",
+      "expect": "PS1 DR1 caveats",
+      "status": "ok"
+    },
+    "https://outerspace.stsci.edu/spaces/PANSTARRS/pages/298812351/PS1%2BSource%2BExtraction%2Band%2BCatalogs": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:35+00:00",
+      "expect": "PS1 Source Extraction",
+      "status": "ok"
+    },
+    "https://sdss.org/dr19/mwm/data/dr17-to-dr19/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:52+00:00",
+      "expect": "Moving from APOGEE DR17 to DR19",
+      "status": "ok"
+    },
+    "https://swift.gsfc.nasa.gov/analysis/uvot_digest/sss_check.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:53+00:00",
+      "expect": "Small Scale Sensitivity",
+      "status": "ok"
+    },
+    "https://swift.gsfc.nasa.gov/caldb/docs/uvot/uvotcaldb_sss_02b.pdf#page=2": {
+      "http": 200,
+      "checked": "2026-12-28T12:54:52+00:00",
+      "expect": "sensitivity",
+      "status": "ok"
+    },
+    "https://www.lamost.org/dr10/doc/lr-data-production-description": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:36+00:00",
+      "expect": "Data Release Ten of LAMOST",
+      "status": "ok"
+    },
+    "https://www.lamost.org/dr8/v1.1/doc/mr-data-production-description": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:37+00:00",
+      "expect": "Data Release Two of LAMOST",
+      "status": "ok"
+    },
+    "https://www.legacysurvey.org/dr10/bitmasks/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:51+00:00",
+      "expect": "DR10 bitmasks",
+      "status": "ok"
+    },
+    "https://www.lofar-surveys.org/dr2_release.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:02+00:00",
+      "expect": "LOFAR surveys|LoTSS",
+      "status": "ok"
+    },
+    "https://www.sdss.org/dr19/mwm/data/parameters/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:37+00:00",
+      "expect": "DR19 Stellar Parameters",
+      "status": "ok"
+    },
+    "https://www.sdss.org/dr20/bhm/caveats/": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:36+00:00",
+      "expect": "BHM Caveats",
+      "status": "ok"
+    },
+    "https://www.swift.ac.uk/analysis/xrt/xrtpileup.php": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:53+00:00",
+      "expect": "XRT threads",
+      "status": "ok"
+    },
+    "https://xmm-tools.cosmos.esa.int/external/xmm_user_support/documentation/sas_usg/USG/epicpileup.html": {
+      "http": 200,
+      "checked": "2026-12-28T12:51:55+00:00",
+      "expect": "Pile-up",
+      "status": "ok"
+    },
+    "https://xmmweb.esac.esa.int/docs/documents/CAL-TN-0018.pdf#page=20": {
+      "http": 200,
+      "checked": "2026-12-28T12:52:01+00:00",
+      "status": "ok"
+    }
+  }
+}

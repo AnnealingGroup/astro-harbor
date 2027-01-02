@@ -1,4 +1,4 @@
 interface:
   display_name: "天文论文双评分、审稿与比赛复核"
-  short_description: "将证据核查和科学贡献分别计入论文质量与科学品味，核实否决条件并复评作者回复"
-  default_prompt: "请用 $astro-paper-review 评审此文，把核查依据直接写入 Q、T 分项，核对 V1–V5 后计算综合推荐分 S，给出修订建议和分级意见。有回复时核对原文复评，比赛时检查评委分歧。"
+  short_description: "核验天文论文和出题包的证据，分赛道评分，复核独立盲评、量表校准与获奖边界"
+  default_prompt: "请用 $astro-paper-review 评审此文，联合核对原文、附件、代码和数据，核实字段、样本交集和复现证据，按 Q、T、V 记录依据并计算适用的 S，只提出尚未解决的问题，比赛时注明复核与排名资格。"
