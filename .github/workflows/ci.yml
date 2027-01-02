@@ -25,7 +25,16 @@ jobs:
           pip install --retries 5 --timeout 30 -e ./vendor/annealing-connect -e ".[dev]"
       - name: Run backend test suite
         run: |
-          pytest backend/tests/test_admin_connect_rbac.py backend/tests/test_teams_and_admin_features.py backend/tests/test_agreements.py -v
+          pytest \
+            backend/tests/test_core_regression.py \
+            backend/tests/test_authoring_outcome.py \
+            backend/tests/test_admin_connect_rbac.py \
+            backend/tests/test_teams_and_admin_features.py \
+            backend/tests/test_agreements.py \
+            backend/tests/test_utc8_timestamps.py \
+            backend/tests/test_api_keys_delegation.py \
+            backend/tests/test_managed_releases_api.py -v
+          python -m unittest maintenance/authoring/test_screening.py -v
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -45,6 +54,16 @@ jobs:
         run: |
           npx tsc --noEmit
           npm run build
+          test -f dist-admin/index.html
+          ls dist-admin/assets/index-*.js >/dev/null
+
+      - name: Verify portal assets and JS syntax
+        working-directory: portal
+        run: |
+          test -f index.html
+          test -f review_portal.js
+          grep -q "review_portal.js" index.html
+          for f in *.js; do node --check "$f"; done
 
   gaia-cli-tests:
     runs-on: ubuntu-latest

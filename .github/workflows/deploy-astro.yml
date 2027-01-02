@@ -1,10 +1,14 @@
-name: Deploy & Verify astro.deltae.tech
+name: Verify astro.deltae.tech (Manual Guarded)
+
+# NOTE: TashanGKD/gaiapage is the authoritative deployment repository for astro-prod.
+# Automatic push deployment from AnnealingGroup/gaia-platform is intentionally disabled
+# to prevent stale backend/verifier code from overwriting production (e.g. TaShan ticket auth).
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Execution mode"
+        description: "Execution mode (default: read-only smoke-only)"
         required: true
         default: "smoke-only"
         type: choice
@@ -14,16 +18,11 @@ on:
           - deploy-portal
           - deploy-frontend-admin
           - deploy-all
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - "verifier_engine/**"
-      - "portal/**"
-      - "frontend/**"
-      - "gaia-cli/**"
-      - "pyproject.toml"
-      - ".github/workflows/deploy-astro.yml"
+      confirm_override:
+        description: "Required for any deploy-* mode: type OVERRIDE_ASTRO_PROD (authoritative repo is TashanGKD/gaiapage)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -47,7 +46,15 @@ jobs:
         run: |
           python -m pip install --retries 5 --timeout 30 --upgrade pip
           pip install --retries 5 --timeout 30 -e ./vendor/annealing-connect -e ".[dev]"
-          pytest backend/tests/test_admin_connect_rbac.py backend/tests/test_teams_and_admin_features.py backend/tests/test_agreements.py -v
+          pytest \
+            backend/tests/test_core_regression.py \
+            backend/tests/test_authoring_outcome.py \
+            backend/tests/test_admin_connect_rbac.py \
+            backend/tests/test_teams_and_admin_features.py \
+            backend/tests/test_agreements.py \
+            backend/tests/test_utc8_timestamps.py \
+            backend/tests/test_api_keys_delegation.py \
+            backend/tests/test_managed_releases_api.py -v
           PYTHONPATH=gaia-cli/src:gaia-cli python -m unittest discover -s gaia-cli/tests -v
 
       - uses: actions/setup-node@v4
@@ -75,9 +82,16 @@ jobs:
     needs: [build-and-test]
     environment: astro-prod
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.mode != 'smoke-only')
+      github.event_name == 'workflow_dispatch' &&
+      inputs.mode != 'smoke-only'
     steps:
+      - name: Enforce authoritative-repo override gate
+        run: |
+          if [ "${{ inputs.confirm_override }}" != "OVERRIDE_ASTRO_PROD" ]; then
+            echo "::error::Blocked deploy from AnnealingGroup/gaia-platform. TashanGKD/gaiapage is the authoritative production repo for astro-prod. To force a manual override, set confirm_override=OVERRIDE_ASTRO_PROD."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Download built admin frontend artifact
@@ -288,7 +302,30 @@ jobs:
           echo "OIDC discovery: HTTP ${OIDC_CODE}"
           test "$OIDC_CODE" = "200"
 
-          # 4. Admin API credential enforcement (no key -> 401/403, valid key -> 200)
+          # 4. Core competition public APIs
+          for ep in \
+            "/api/v1/leaderboard" \
+            "/api/v1/task-authoring/leaderboard" \
+            "/api/v1/task-authoring/governance" \
+            "/api/v1/task-authoring/bank?limit=5" \
+            "/api/v1/reviews/leaderboard?limit=5"; do
+            BODY="$("${CURL_OK[@]}" "${ASTRO_BASE_URL}${ep}")"
+            python3 -c 'import json,sys; json.loads(sys.argv[1])' "$BODY"
+            echo "Core API OK: ${ep}"
+          done
+
+          # 5. TaShan one-time ticket auth anti-regression check
+          UNAUTH_ME="$(curl -sS --connect-timeout 10 --max-time 20 -w '\n%{http_code}' "${ASTRO_BASE_URL}/api/v1/auth/me")"
+          python3 -c 'import json,sys; raw=sys.argv[1].rsplit("\n",1); assert raw[1]=="401" and json.loads(raw[0]).get("detail")=="Authentication required", raw' "$UNAUTH_ME"
+
+          BAD_TICKET_ME="$(curl -sS --connect-timeout 10 --max-time 20 -H "X-Gaia-Participant-Ticket: bad" -w '\n%{http_code}' "${ASTRO_BASE_URL}/api/v1/auth/me")"
+          python3 -c 'import json,sys; raw=sys.argv[1].rsplit("\n",1); assert raw[1]=="403" and json.loads(raw[0]).get("detail")=="Invalid Gaia participant request", raw' "$BAD_TICKET_ME"
+
+          VALID_FMT_TICKET_ME="$(curl -sS --connect-timeout 10 --max-time 20 -H "X-Gaia-Participant-Ticket: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" -w '\n%{http_code}' "${ASTRO_BASE_URL}/api/v1/auth/me")"
+          python3 -c 'import json,sys; raw=sys.argv[1].rsplit("\n",1); assert raw[1]=="401" and json.loads(raw[0]).get("detail")=="Invalid or expired Gaia ticket", raw' "$VALID_FMT_TICKET_ME"
+          echo "TaShan one-time ticket auth check OK"
+
+          # 6. Admin API credential enforcement (no key -> 401/403, valid key -> 200)
           UNAUTH_CODE="$("${CURL_CODE[@]}" "${ASTRO_BASE_URL}/api/v1/admin/overview")"
           echo "Admin overview without key: HTTP ${UNAUTH_CODE}"
           test "$UNAUTH_CODE" = "401" -o "$UNAUTH_CODE" = "403"
